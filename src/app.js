@@ -1,6 +1,6 @@
-import { REDPEN_CASES, getCaseById, getFaultySegments, countFaultsByType } from './cases.js';
+import { REDPEN_CASES, getCaseById, seededFaultSummary } from './cases.js';
 import { ERROR_TYPES, errorTypeById } from './taxonomy.js';
-import { evaluateCaseAttempt, evaluatePortfolio, nextPracticeRecommendation, annotationOutcome, clampConfidence } from './scoring.js';
+import { evaluateCaseAttempt, evaluatePortfolio, nextPracticeRecommendation, annotationOutcome, caughtFaultLabel, clampConfidence, finishNeedsConfirmation, latestLockedAnnotation } from './scoring.js';
 import { radarPolygonPoints, radarRingPoints, radarAxisLines, radarPoint, blindSpotSummary } from './radar.js';
 import { loadProgressFromStorage, saveProgressToStorage, REDPEN_STORAGE_KEY } from './storage.js';
 import { buildCsvReport, buildJsonReport, buildMarkdownReport, exportFileNames } from './exporters.js';
@@ -15,7 +15,7 @@ const state = {
   activeCaseId: CASES[0].id,
   selectedSegmentId: null,
   selectedType: null,
-  feedback: null,
+  finishPromptCaseId: null,
   caseRevealed: {},
   viewMode: 'student',
   demo: {
@@ -136,7 +136,8 @@ function initialize() {
   for (const id of [
     'theme-toggle', 'demo-button', 'export-json', 'export-csv', 'export-markdown', 'reset-progress',
     'case-list', 'storage-state', 'case-title', 'case-meta', 'case-prompt', 'source-packet', 'fault-distribution',
-    'segments', 'finish-case', 'grader-content', 'feedback-panel', 'demo-banner', 'demo-note', 'return-student',
+    'segments', 'finish-case', 'finish-confirm', 'finish-confirm-accept', 'finish-confirm-cancel',
+    'grader-content', 'feedback-panel', 'demo-banner', 'demo-note', 'return-student',
     'score-overall', 'score-precision', 'score-recall', 'score-type', 'score-correction', 'score-calibration',
     'score-false-alarm', 'radar-chart', 'radar-summary', 'type-table-body', 'case-results', 'recommendation',
     'evidence-mode', 'live-region', 'sw-state'
@@ -145,10 +146,18 @@ function initialize() {
   }
   state.progress = safeLoadProgress();
   state.activeCaseId = state.progress.activeCaseId || CASES[0].id;
+  restoreLockedSelection();
   applyTheme(state.progress.theme || preferredTheme());
   bindStaticControls();
   renderAll();
   registerServiceWorker();
+}
+
+function restoreLockedSelection() {
+  const latest = latestLockedAnnotation(activeCase(), state.progress.annotations);
+  if (!latest) return;
+  state.selectedSegmentId = latest.segmentId;
+  state.selectedType = latest.type;
 }
 
 function preferredTheme() {
@@ -159,8 +168,9 @@ function applyTheme(theme) {
   const value = theme === 'dark' ? 'dark' : 'light';
   document.documentElement.dataset.theme = value;
   state.progress.theme = value;
-  dom.themeToggle.textContent = value === 'dark' ? 'Light theme' : 'Dark theme';
-  dom.themeToggle.setAttribute('aria-pressed', value === 'dark' ? 'true' : 'false');
+  const target = value === 'dark' ? 'Light theme' : 'Dark theme';
+  dom.themeToggle.textContent = target;
+  dom.themeToggle.setAttribute('aria-label', `Switch to ${target.toLowerCase()}`);
 }
 
 function bindStaticControls() {
@@ -174,7 +184,17 @@ function bindStaticControls() {
   dom.exportCsv.addEventListener('click', () => downloadReport('csv'));
   dom.exportMarkdown.addEventListener('click', () => downloadReport('markdown'));
   dom.resetProgress.addEventListener('click', resetStudentProgress);
-  dom.finishCase.addEventListener('click', finishActiveCase);
+  dom.finishCase.addEventListener('click', requestFinishCase);
+  dom.finishConfirmCancel.addEventListener('click', () => dismissFinishPrompt(true));
+  dom.finishConfirmAccept.addEventListener('click', () => {
+    state.finishPromptCaseId = null;
+    finishActiveCase();
+  });
+  dom.finishConfirm.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    dismissFinishPrompt(true);
+  });
   dom.segments.addEventListener('keydown', handleSegmentKeys);
   for (const link of document.querySelectorAll('.skip-link')) {
     link.addEventListener('click', (event) => {
@@ -215,7 +235,7 @@ function renderCaseList() {
     const status = document.createElement('span');
     status.className = 'case-card-status';
     if (evaluation) {
-      status.textContent = `${evaluation.correctDetections}/${evaluation.faultCount} faults caught · score ${evaluation.overall}%`;
+      status.textContent = `${caughtFaultLabel(evaluation, caseIsRevealed(caseData.id))} · score ${evaluation.overall}%`;
     } else {
       status.textContent = 'No local evidence yet';
     }
@@ -230,7 +250,7 @@ function selectCase(caseId) {
   state.activeCaseId = caseId;
   state.selectedSegmentId = null;
   state.selectedType = null;
-  state.feedback = null;
+  state.finishPromptCaseId = null;
   if (state.viewMode === 'student') {
     state.progress.activeCaseId = caseId;
     persistProgress();
@@ -247,6 +267,7 @@ function renderCase() {
   setText(dom.casePrompt, caseData.prompt);
   renderSourcePacket(caseData);
   renderFaultDistribution(caseData);
+  renderFinishPrompt(caseData);
   renderSegments(caseData);
   dom.finishCase.disabled = state.viewMode === 'demo' && state.demo.active;
 }
@@ -261,21 +282,40 @@ function renderSourcePacket(caseData) {
 }
 
 function renderFaultDistribution(caseData) {
-  const counts = countFaultsByType(caseData);
+  const summary = seededFaultSummary(caseData, caseIsRevealed(caseData.id));
   clearChildren(dom.faultDistribution);
-  const total = getFaultySegments(caseData).length;
-  const summary = document.createElement('span');
-  summary.className = 'distribution-total';
-  summary.textContent = `${total} seeded faults`;
-  dom.faultDistribution.appendChild(summary);
+  if (!summary.revealed) {
+    const hidden = document.createElement('p');
+    hidden.className = 'distribution-hidden';
+    hidden.textContent = 'The number and types of seeded faults stay hidden until you finish this case.';
+    dom.faultDistribution.appendChild(hidden);
+    return;
+  }
+  const total = document.createElement('span');
+  total.className = 'distribution-total';
+  total.textContent = `${summary.total} seeded faults`;
+  dom.faultDistribution.appendChild(total);
   for (const type of ERROR_TYPES) {
-    if (!counts[type.id]) continue;
+    const seeded = summary.types.find((entry) => entry.typeId === type.id);
+    if (!seeded) continue;
     const chip = document.createElement('span');
     chip.className = 'distribution-chip';
     chip.style.setProperty('--type-color', type.color);
-    chip.textContent = `${type.shortName} ${counts[type.id]}`;
+    chip.textContent = `${type.shortName} ${seeded.count}`;
     dom.faultDistribution.appendChild(chip);
   }
+}
+
+function renderFinishPrompt(caseData) {
+  const open = state.finishPromptCaseId === caseData.id && finishNeedsConfirmation(caseData, activeAnnotations());
+  if (!open) state.finishPromptCaseId = null;
+  dom.finishConfirm.hidden = !open;
+}
+
+function dismissFinishPrompt(returnFocus) {
+  state.finishPromptCaseId = null;
+  renderFinishPrompt(activeCase());
+  if (returnFocus) dom.finishCase.focus();
 }
 
 function segmentStatus(caseData, segment) {
@@ -304,11 +344,11 @@ function renderSegments(caseData) {
   clearChildren(dom.segments);
   const latestEvaluation = evaluateCaseAttempt(caseData, activeAnnotations());
   caseData.segments.forEach((segment, index) => {
-    const article = document.createElement('article');
-    article.setAttribute('role', 'listitem');
+    const card = document.createElement('div');
+    card.setAttribute('role', 'listitem');
     const status = segmentStatus(caseData, segment);
-    article.className = `segment-card segment-${status}${segment.id === state.selectedSegmentId ? ' selected' : ''}`;
-    article.dataset.segmentId = segment.id;
+    card.className = `segment-card segment-${status}${segment.id === state.selectedSegmentId ? ' selected' : ''}`;
+    card.dataset.segmentId = segment.id;
 
     const head = document.createElement('div');
     head.className = 'segment-head';
@@ -338,7 +378,7 @@ function renderSegments(caseData) {
     select.addEventListener('click', () => selectSegment(segment.id));
 
     const annotation = annotationForSegment(caseData.id, segment.id);
-    article.append(head, select);
+    card.append(head, select);
     if (annotation) {
       const note = document.createElement('div');
       note.className = 'annotation-note';
@@ -350,21 +390,21 @@ function renderSegments(caseData) {
           : `Correct location. Expected ${outcome.expectedTypeName}.`
         : 'This step is clean, so the mark is a false alarm.';
       note.innerHTML = `<strong>${escapeHtml(type ? type.shortName : 'Unknown type')}</strong><span>${escapeHtml(verdict)}</span><em>${escapeHtml(annotation.correction || 'No correction written')}</em>`;
-      article.appendChild(note);
+      card.appendChild(note);
     }
     if (caseIsRevealed(caseData.id) && segment.fault && !annotation) {
       const missed = document.createElement('div');
       missed.className = 'missed-detail';
       missed.innerHTML = `<strong>Seeded ${escapeHtml(errorTypeById(segment.fault.type).shortName)}</strong><span>${escapeHtml(segment.fault.explanation)}</span><em>${escapeHtml(segment.fault.correction)}</em>`;
-      article.appendChild(missed);
+      card.appendChild(missed);
     }
     if (index === 0 && latestEvaluation.markedCount === 0) {
       const hint = document.createElement('p');
       hint.className = 'first-run-hint';
       hint.textContent = 'Read the answer as a skeptic. Select the exact step you would mark, choose the error type, write the correction, then submit the annotation.';
-      article.appendChild(hint);
+      card.appendChild(hint);
     }
-    dom.segments.appendChild(article);
+    dom.segments.appendChild(card);
   });
 }
 
@@ -372,7 +412,6 @@ function selectSegment(segmentId) {
   state.selectedSegmentId = segmentId;
   const existing = annotationForSegment(state.activeCaseId, segmentId);
   state.selectedType = existing ? existing.type : null;
-  state.feedback = null;
   renderSegments(activeCase());
   renderGraderPanel();
   const selected = dom.segments.querySelector(`[data-segment-id="${CSS.escape(segmentId)}"] .segment-select`);
@@ -513,7 +552,6 @@ function renderGraderPanel() {
   const clear = makeButton('button secondary-action', 'Clear selection', () => {
     state.selectedSegmentId = null;
     state.selectedType = null;
-    state.feedback = null;
     renderAll();
   });
   actions.append(submit, clear);
@@ -633,7 +671,6 @@ function submitGraderForm({ correction, confidence, errorText }) {
   state.progress.annotations = state.progress.annotations.filter((item) => !(item.caseId === caseData.id && item.segmentId === segment.id));
   state.progress.annotations.push(annotation);
   persistProgress();
-  state.feedback = { caseId: caseData.id, segmentId: segment.id };
   state.selectedType = annotation.type;
   announce('Annotation submitted. Feedback is available below the grading form.');
   renderAll();
@@ -646,17 +683,16 @@ function submitGraderForm({ correction, confidence, errorText }) {
 
 function renderFeedback() {
   clearChildren(dom.feedbackPanel);
-  if (!state.feedback) {
+  const caseData = activeCase();
+  const annotation = state.selectedSegmentId ? annotationForSegment(caseData.id, state.selectedSegmentId) : null;
+  const outcome = annotationOutcome(caseData, annotation);
+  if (!outcome) {
     const quiet = document.createElement('p');
     quiet.className = 'feedback-quiet';
     quiet.textContent = 'Feedback appears here after an annotation.';
     dom.feedbackPanel.appendChild(quiet);
     return;
   }
-  const caseData = getCaseById(state.feedback.caseId);
-  const annotation = annotationForSegment(state.feedback.caseId, state.feedback.segmentId);
-  const outcome = annotationOutcome(caseData, annotation);
-  if (!outcome) return;
   const card = document.createElement('div');
   card.className = `feedback-card ${outcome.detectionCorrect ? 'feedback-good' : 'feedback-warning'}`;
   card.tabIndex = -1;
@@ -694,6 +730,20 @@ function renderFeedback() {
   dom.feedbackPanel.appendChild(card);
 }
 
+function requestFinishCase() {
+  const caseData = activeCase();
+  if (!finishNeedsConfirmation(caseData, activeAnnotations())) {
+    finishActiveCase();
+    return;
+  }
+  if (state.finishPromptCaseId !== caseData.id) {
+    state.finishPromptCaseId = caseData.id;
+    renderFinishPrompt(caseData);
+    announce('This case has no marks yet. Confirm to finish with a zero score, or keep grading.');
+  }
+  dom.finishConfirmCancel.focus();
+}
+
 function finishActiveCase() {
   const caseData = activeCase();
   if (state.viewMode === 'demo') {
@@ -705,7 +755,7 @@ function finishActiveCase() {
     persistProgress();
   }
   const evaluation = evaluateCaseAttempt(caseData, activeAnnotations());
-  state.feedback = null;
+  state.finishPromptCaseId = null;
   renderAll();
   announce(`Case review complete. Score ${evaluation.overall} percent. ${evaluation.missedFaults} missed faults are now revealed.`);
   dom.caseResults.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
@@ -804,7 +854,7 @@ function renderCaseResults(portfolio) {
     const title = document.createElement('strong');
     title.textContent = evaluation.title;
     const detail = document.createElement('span');
-    detail.textContent = `${evaluation.correctDetections}/${evaluation.faultCount} caught · ${evaluation.falsePositives} false alarms · ${evaluation.wrongType} wrong type marks`;
+    detail.textContent = `${caughtFaultLabel(evaluation, caseIsRevealed(evaluation.caseId))} · ${evaluation.falsePositives} false alarms · ${evaluation.wrongType} wrong type marks`;
     const meter = document.createElement('div');
     meter.className = 'result-meter';
     meter.innerHTML = `<span style="width:${Math.max(2, evaluation.overall)}%"></span>`;
@@ -839,7 +889,6 @@ function startJudgeDemo() {
   state.activeCaseId = JUDGE_DEMO_SCRIPT.caseId;
   state.selectedSegmentId = null;
   state.selectedType = null;
-  state.feedback = null;
   renderAll();
   announce('Guided judge demo started.');
   scheduleDemoStep();
@@ -857,7 +906,6 @@ function runDemoStep() {
     state.demo.complete = true;
     state.demo.revealedCases[JUDGE_DEMO_SCRIPT.caseId] = true;
     state.demo.note = 'Guided demo complete. The scores below were computed by the same deterministic engine used for student work.';
-    state.feedback = null;
     renderAll();
     announce('Guided judge demo complete. Demo results are visible.');
     return;
@@ -867,7 +915,6 @@ function runDemoStep() {
   state.demo.annotations.push(annotation);
   state.selectedSegmentId = annotation.segmentId;
   state.selectedType = annotation.type;
-  state.feedback = { caseId: annotation.caseId, segmentId: annotation.segmentId };
   state.demo.note = action.note;
   state.demo.index += 1;
   renderAll();

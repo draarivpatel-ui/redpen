@@ -85,6 +85,9 @@ for (const match of html.matchAll(/<script\b([^>]*)>/gi)) {
 const staticIds = Array.from(html.matchAll(/\sid="([^"]+)"/g), (match) => match[1]);
 const duplicateIds = staticIds.filter((id, index) => staticIds.indexOf(id) !== index);
 if (duplicateIds.length) fail(`index.html has duplicate static ids: ${[...new Set(duplicateIds)].join(', ')}`);
+for (const match of html.matchAll(/<div\b[^>]*>/gi)) {
+  if (/\baria-label=/.test(match[0]) && !/\brole=/.test(match[0])) fail(`index.html puts aria-label on a div without a role: ${match[0]}`);
+}
 
 for (const match of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
   const reference = match[1];
@@ -111,6 +114,7 @@ if (assetVersion && !sw.includes(`redpen-offline-${assetVersion}`)) fail('sw.js 
 if (assetVersion && !read('src/boot.js').includes(`src/app.js?v=${assetVersion}`)) fail('src/boot.js app version does not match the stylesheet version');
 if (assetVersion && !html.includes(`src/boot.js?v=${assetVersion}`)) fail('index.html bootstrap version does not match the stylesheet version');
 if (!sw.includes("cache: 'reload'")) fail('sw.js is missing the required cache reload fetch mode');
+if (!/const NETWORK_TIMEOUT_MS = \d+;/.test(sw) || !/setTimeout\([\s\S]*?NETWORK_TIMEOUT_MS\)/.test(sw)) fail('sw.js is missing the bounded origin wait');
 if (!/self\.addEventListener\('install'/.test(sw) || !/self\.addEventListener\('fetch'/.test(sw)) fail('sw.js is missing install or fetch handlers');
 for (const match of sw.matchAll(/'(\.\/[^']+)'/g)) {
   const file = match[1].replace(/^\.\//, '');

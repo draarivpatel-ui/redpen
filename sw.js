@@ -1,4 +1,4 @@
-const REDPEN_CACHE = 'redpen-offline-2026-12-20-13';
+const REDPEN_CACHE = 'redpen-offline-2026-12-20-14';
 
 const PRECACHE_URLS = [
   './',
@@ -31,6 +31,15 @@ const PRECACHE_URLS = [
   './src/taxonomy.js'
 ];
 
+// Longest wait for the origin before the cached copy is served instead.
+const NETWORK_TIMEOUT_MS = 3000;
+
+// After the origin fails or stalls, the cache is served first for this long. A stalled
+// origin then costs one bounded wait per page load instead of one wait per file.
+const ORIGIN_RETRY_DELAY_MS = 30000;
+
+let originTroubledUntil = 0;
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(REDPEN_CACHE)
@@ -56,29 +65,52 @@ function canonicalRequest(request) {
   return new Request(url.href, { method: 'GET' });
 }
 
+function markOriginTroubled() {
+  originTroubledUntil = Date.now() + ORIGIN_RETRY_DELAY_MS;
+}
+
+// Asks the origin, bypassing the HTTP cache, and gives up when the origin stalls.
+function fetchFromOrigin(request) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), NETWORK_TIMEOUT_MS);
+  return fetch(new Request(request, { cache: 'reload', signal: controller.signal }))
+    .finally(() => clearTimeout(timer));
+}
+
+async function cachedCopyOrOrigin(event) {
+  const { request } = event;
+  const cache = await caches.open(REDPEN_CACHE);
+  const key = canonicalRequest(request);
+  const cached = await cache.match(key);
+  if (cached && Date.now() < originTroubledUntil) return cached;
+  try {
+    const fresh = await fetchFromOrigin(request);
+    if (fresh && fresh.ok) {
+      if (fresh.type === 'basic') await cache.put(key, fresh.clone());
+      return fresh;
+    }
+    if (cached) {
+      markOriginTroubled();
+      return cached;
+    }
+    return fresh;
+  } catch (networkError) {
+    if (cached) {
+      markOriginTroubled();
+      return cached;
+    }
+    if (request.mode === 'navigate') {
+      const shell = await cache.match('./index.html');
+      if (shell) return shell;
+    }
+    throw networkError;
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-
-  event.respondWith((async () => {
-    const cache = await caches.open(REDPEN_CACHE);
-    const key = canonicalRequest(request);
-    try {
-      const fresh = await fetch(new Request(request, { cache: 'reload' }));
-      if (fresh && fresh.ok && fresh.type === 'basic') {
-        await cache.put(key, fresh.clone());
-      }
-      return fresh;
-    } catch (networkError) {
-      const cached = await cache.match(key, { ignoreSearch: true });
-      if (cached) return cached;
-      if (request.mode === 'navigate') {
-        const shell = await cache.match('./index.html');
-        if (shell) return shell;
-      }
-      throw networkError;
-    }
-  })());
+  event.respondWith(cachedCopyOrOrigin(event));
 });

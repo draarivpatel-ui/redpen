@@ -793,6 +793,15 @@ export function countFaultsByType(caseData) {
   return counts;
 }
 
+// The fault count and type mix belong to the answer key. They are summarized only once the
+// case is revealed, so an unrevealed summary carries no count and no error type.
+export function seededFaultSummary(caseData, revealed) {
+  if (!caseData || !revealed) return Object.freeze({ revealed: false, total: null, types: Object.freeze([]) });
+  const counts = countFaultsByType(caseData);
+  const types = Object.keys(counts).map((typeId) => Object.freeze({ typeId, count: counts[typeId] }));
+  return Object.freeze({ revealed: true, total: getFaultySegments(caseData).length, types: Object.freeze(types) });
+}
+
 export function validateCaseBank(cases = REDPEN_CASES) {
   const problems = [];
   const caseIds = new Set();

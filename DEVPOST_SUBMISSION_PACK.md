@@ -27,9 +27,9 @@ For each suspected mistake the student performs four actions.
 3. Write the correction in plain language.
 4. Rate confidence in the detection.
 
-The app then returns immediate deterministic feedback. It separates correct catches from false alarms, checks whether the error type was right, compares the written correction with a concept rubric, and measures whether confidence matches actual performance. Once feedback is released the attempt locks as measured evidence. Once case answers are revealed, new marks in that case are locked as well.
+The app then returns immediate deterministic feedback. It separates correct catches from false alarms, checks whether the error type was right, compares the written correction with a concept rubric, and measures whether the confidence rating given to each mark matches how that mark turned out. Once feedback is released the attempt locks as measured evidence. The number and types of seeded faults stay hidden until the case is revealed. Once case answers are revealed, new marks in that case are locked as well.
 
-Over a set of cases the student receives an Error-Catch Calibration score. The dashboard shows precision, recall, correction quality, false alarm rate, confidence calibration, and a blind-spot radar across the five error types. A student can therefore see not only how many mistakes they caught, but which kinds of mistakes they consistently miss or overflag.
+Over a set of cases the student receives an Error-Catch Calibration score. The dashboard shows precision, recall, correction quality, false alarm rate, confidence calibration, and a blind-spot radar across the five error types. A student can therefore see not only how many mistakes they caught, but also which error types they miss most often and where their false alarms fall.
 
 The app includes nine practice cases spanning algebra, physics, chemistry, calculus, statistics, writing, computer science, and geometry. The cases contain twenty seven seeded faults in total.
 
@@ -91,6 +91,8 @@ A future version could add teacher-authored case creation, importable classroom 
 - Includes keyboard navigation and reduced-motion support.
 - Includes a deterministic automated test suite and static validation checks.
 - Is verified in headless Chrome across desktop, laptop, tablet, small-tablet, mobile, and direct file opening.
+- Keeps the seeded fault count and error types of a case hidden until the student reveals it.
+- Serves the stored copy of the app when the site is offline, returns an error, or stops responding.
 
 ## Suggested links and materials
 

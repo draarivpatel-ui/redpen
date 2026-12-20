@@ -568,6 +568,36 @@ h3 {
   color: var(--ink);
 }
 
+.distribution-hidden {
+  margin-bottom: 0;
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+}
+
+.finish-confirm {
+  display: grid;
+  gap: 0.55rem;
+  margin-bottom: 1rem;
+  border: 1px solid color-mix(in srgb, var(--warning) 70%, var(--rule));
+  border-radius: var(--radius-medium);
+  padding: 0.9rem;
+  background: var(--warning-wash);
+}
+
+.finish-confirm[hidden] {
+  display: none;
+}
+
+.finish-confirm strong {
+  font-family: var(--serif);
+  font-size: 1.05rem;
+}
+
+.finish-confirm p {
+  margin-bottom: 0;
+  color: var(--ink-soft);
+}
+
 .demo-banner {
   display: grid;
   gap: 0.45rem;

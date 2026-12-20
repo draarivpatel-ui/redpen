@@ -10,6 +10,7 @@ The product reverses the normal tutor relationship. The student becomes the grad
 - Twenty seven seeded faults across five error types
 - Exact-step red pen annotations with confidence ratings and written corrections
 - First-attempt integrity locks after feedback, with revealed cases closed to new scored marks
+- The seeded fault count and error type mix for a case, shown only after that case is revealed
 - Error types for sign or algebra mistakes, unit mismatches, logical leaps, citation hallucinations, and boundary errors
 - Deterministic correction rubrics with concept-level feedback
 - Error-Catch Calibration scoring pooled across annotated and finished cases, plus per-case result summaries
@@ -18,7 +19,7 @@ The product reverses the normal tutor relationship. The student becomes the grad
 - JSON, CSV, and Markdown reports generated locally
 - Dark and light themes
 - Keyboard-first interaction with skip links, visible focus, native controls, arrow movement through steps, and shortcuts for error types
-- Offline service-worker caching when served over HTTP or HTTPS
+- Offline service-worker caching when served over HTTP or HTTPS, with the stored copy served whenever the origin errors, stalls, or is unreachable
 - A classic-script fallback for direct `file://` opening where ES modules are blocked
 - Strict local Content Security Policy for scripts, with no inline executable bootstrap code
 - Zero runtime dependencies, zero external service calls, zero analytics, and no CDN assets
@@ -37,6 +38,10 @@ Then open `http://127.0.0.1:8734/`.
 
 No install step is required. The repository has no runtime package dependencies.
 
+## Offline behavior
+
+When served over HTTP or HTTPS, the service worker stores one copy of every app file. Each request tries the origin first but gives up after three seconds. When the origin answers with an error, stalls, or is unreachable, the worker serves the stored copy instead. For the next thirty seconds it then serves stored files before asking the origin again, so a stalled origin costs one short wait per page load rather than one wait per file. Opening `index.html` as a file uses the classic-script fallback and registers no worker.
+
 ## Verify it
 
 ```sh
@@ -45,11 +50,15 @@ npm run check
 npm run verify:browser
 ```
 
-`npm test` runs the deterministic Node test suite. `npm run check` verifies that the file-protocol fallback is current, checks JavaScript syntax, validates local asset references, checks the service-worker inventory and cache-version consistency, inspects manifest and icon structure, scans for external runtime URLs, and enforces the no em dash or en dash writing rule for authored files. `npm run verify:browser` runs the self-contained headless Chrome verification across desktop HTTP, laptop HTTP, tablet HTTP, small-tablet HTTP, mobile HTTP, and direct file opening, including interaction, first-attempt locking, zero-mark completion evidence, export, theme, guided demo, keyboard movement and layout-independent shortcuts, accessibility structure, rendered contrast, overflow, console-error, and offline-replay checks.
+`npm test` runs the deterministic Node test suite. `npm run check` verifies that the file-protocol fallback is current, checks JavaScript syntax, validates local asset references, checks the service-worker inventory, cache-version consistency, and bounded origin wait, inspects manifest and icon structure, scans for external runtime URLs, and enforces the no em dash or en dash writing rule for authored files. `npm run verify:browser` runs the self-contained headless Chrome verification across desktop HTTP, laptop HTTP, tablet HTTP, small-tablet HTTP, mobile HTTP, and direct file opening, including interaction, hidden fault totals before reveal, feedback restored after a reload, first-attempt locking, confirmation before an unmarked case is finished, zero-mark completion evidence, export, theme, guided demo, keyboard movement and layout-independent shortcuts, accessibility structure, rendered contrast, overflow, console-error, offline replay, and loading from the cache against a stalling or unavailable origin.
 
 ## Privacy and evidence model
 
 Annotations are stored only in the browser's local storage. Reports are generated as local downloads. Nothing is transmitted by the app. Resetting local evidence removes the annotations stored in that browser.
+
+The number and types of seeded faults in a case stay hidden until the student finishes it and the answers are revealed. Until then the case list and the case results report how many faults were caught without the total. Dashboard rates are pooled across annotated and finished cases, so they keep updating while a case is still in progress.
+
+Finishing a case that has no marks asks for confirmation first, because the reveal locks the case, scores it at zero, and shows every seeded fault. Feedback for a locked annotation is recomputed from the stored annotation, so its rubric result and reference repair are still shown after a reload.
 
 The guided judge demo is deliberately separate from stored student evidence. It can be replayed without contaminating the learner's own calibration record.
 

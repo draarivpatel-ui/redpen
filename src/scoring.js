@@ -16,6 +16,35 @@ export function latestAnnotationsBySegment(annotations, caseId) {
   return latest;
 }
 
+function annotationTime(annotation) {
+  const parsed = Date.parse(annotation.at);
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+}
+
+// Fault totals belong to the answer key, so a catch count is shown against its total only
+// once the case is revealed.
+export function caughtFaultLabel(evaluation, revealed) {
+  const count = evaluation.correctDetections;
+  if (revealed) return `${count}/${evaluation.faultCount} ${Math.max(count, evaluation.faultCount) === 1 ? 'fault' : 'faults'} caught`;
+  return `${count} ${count === 1 ? 'fault' : 'faults'} caught`;
+}
+
+// Revealing a case locks it and shows every seeded fault, so an unmarked case asks first.
+export function finishNeedsConfirmation(caseData, annotations) {
+  if (!caseData) return false;
+  return latestAnnotationsBySegment(annotations, caseData.id).size === 0;
+}
+
+// The most recently locked annotation in a case, so its feedback can be shown again later.
+export function latestLockedAnnotation(caseData, annotations) {
+  if (!caseData) return null;
+  let latest = null;
+  for (const annotation of latestAnnotationsBySegment(annotations, caseData.id).values()) {
+    if (!latest || annotationTime(annotation) > annotationTime(latest)) latest = annotation;
+  }
+  return latest;
+}
+
 function round1(value) {
   return Math.round(value * 10) / 10;
 }

@@ -11,7 +11,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="./assets/brand.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=2026-12-20-13">
+  <link rel="stylesheet" href="./styles.css?v=2026-12-20-14">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to grading workspace</a>
@@ -23,7 +23,7 @@
       <h1>Redpen</h1>
     </div>
     <nav class="header-actions" aria-label="Session actions">
-      <button class="button ghost-action" type="button" id="theme-toggle" aria-pressed="false">Dark theme</button>
+      <button class="button ghost-action" type="button" id="theme-toggle">Dark theme</button>
       <button class="button demo-action" type="button" id="demo-button">Run guided judge demo</button>
       <div class="export-group" role="group" aria-label="Export local report">
         <button class="button ghost-action" type="button" id="export-json">JSON</button>
@@ -56,12 +56,20 @@
           </div>
           <button class="button primary-action" type="button" id="finish-case">Finish and reveal case</button>
         </div>
+        <div class="finish-confirm" id="finish-confirm" role="group" aria-labelledby="finish-confirm-title" aria-describedby="finish-confirm-text" hidden>
+          <strong id="finish-confirm-title">Finish this case with no marks?</strong>
+          <p id="finish-confirm-text">Nothing in this case is marked yet. Finishing now locks it with a score of zero and reveals every seeded fault. Later marks in this case will not be scored.</p>
+          <div class="form-actions">
+            <button class="button secondary-action" type="button" id="finish-confirm-cancel">Keep grading</button>
+            <button class="button danger-action" type="button" id="finish-confirm-accept">Finish with no marks</button>
+          </div>
+        </div>
         <p class="case-prompt" id="case-prompt"></p>
         <details class="source-details" open>
           <summary>Source packet</summary>
           <div class="source-packet" id="source-packet"></div>
         </details>
-        <div class="fault-distribution" id="fault-distribution" aria-label="Seeded error type distribution"></div>
+        <div class="fault-distribution" id="fault-distribution"></div>
         <div class="demo-banner" id="demo-banner" hidden>
           <strong>Guided judge demo</strong>
           <p id="demo-note"></p>
@@ -81,7 +89,7 @@
           <h2 id="calibration-heading">Error-Catch Calibration</h2>
           <p id="evidence-mode">Student evidence stored locally in this browser.</p>
         </div>
-        <div class="score-grid" aria-label="Calibration measures">
+        <div class="score-grid" role="group" aria-label="Calibration measures">
           <article class="score-card total-score">
             <span>Error-Catch Calibration</span>
             <strong id="score-overall">0%</strong>
@@ -165,6 +173,6 @@
   <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
   <noscript><p class="noscript-warning">Redpen needs JavaScript because the grading, scoring, offline evidence, and export logic run locally in the browser.</p></noscript>
 
-  <script src="./src/boot.js?v=2026-12-20-13"></script>
+  <script src="./src/boot.js?v=2026-12-20-14"></script>
 </body>
 </html>

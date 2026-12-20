@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+// How long the failing origin holds every answer during the stalling check.
+const ORIGIN_STALL_MS = 6000;
 const MIME_TYPES = new Map([
   ['.html', 'text/html; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'],
@@ -45,9 +47,14 @@ function resolveStaticPath(root, requestPath) {
   return resolved;
 }
 
+// The static server can also act as a failing origin so the service worker fallback can be
+// checked in a real browser. origin.mode is 'ok', 'unavailable' (every answer is a 503), or
+// 'stall' (every answer waits origin.stallMs before it is sent).
 async function startStaticServer(root) {
   const rootResolved = path.resolve(root);
-  const server = http.createServer(async (request, response) => {
+  const origin = { mode: 'ok', stallMs: 0 };
+  const pendingStalls = new Set();
+  const serve = async (request, response) => {
     try {
       const url = new URL(request.url, 'http://127.0.0.1');
       const filePath = resolveStaticPath(rootResolved, url.pathname);
@@ -69,15 +76,44 @@ async function startStaticServer(root) {
     } catch (error) {
       response.writeHead(500).end(String(error));
     }
+  };
+  const server = http.createServer((request, response) => {
+    if (origin.mode === 'unavailable') {
+      response.writeHead(503, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+      response.end('origin unavailable');
+      return;
+    }
+    if (origin.mode !== 'stall') {
+      serve(request, response);
+      return;
+    }
+    const timer = setTimeout(() => {
+      pendingStalls.delete(timer);
+      serve(request, response);
+    }, origin.stallMs);
+    pendingStalls.add(timer);
+    response.once('close', () => {
+      clearTimeout(timer);
+      pendingStalls.delete(timer);
+    });
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
   });
+  const port = server.address().port;
   return {
     server,
-    url: `http://127.0.0.1:${server.address().port}/`,
-    close: () => new Promise((resolve) => server.close(resolve))
+    origin,
+    url: `http://127.0.0.1:${port}/`,
+    // A second origin for the same files, so it gets its own service worker and cache.
+    altUrl: `http://localhost:${port}/`,
+    close: async () => {
+      for (const timer of pendingStalls) clearTimeout(timer);
+      pendingStalls.clear();
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
   };
 }
 
@@ -303,6 +339,11 @@ function accessibilityProbeSource() {
     if (!document.querySelector('main')) issues.push('missing main landmark');
     if (!document.querySelector('.skip-link')) issues.push('missing skip link');
     if (!document.querySelector('[aria-live]')) issues.push('missing live region');
+    if (document.querySelectorAll('article[role="listitem"]').length) issues.push('article element with role listitem');
+    if (document.querySelectorAll('div[aria-label]:not([role])').length) issues.push('aria-label on a div without a role');
+    const themeToggle = document.querySelector('#theme-toggle');
+    if (themeToggle && themeToggle.hasAttribute('aria-pressed')) issues.push('theme toggle reports aria-pressed beside a changing label');
+    if (themeToggle && !/^Switch to (dark|light) theme$/.test(themeToggle.getAttribute('aria-label') || '')) issues.push('theme toggle name does not say which theme it switches to');
     return Array.from(new Set(issues)).slice(0, 20);
   })()`;
 }
@@ -470,13 +511,23 @@ async function verifyCoreFlow(cdp, label, options = {}) {
     segments: document.querySelectorAll('#segments .segment-card').length,
     graderEmpty: document.querySelector('#grader-content .empty-state') !== null,
     radar: document.querySelector('#radar-chart .radar-value') !== null,
-    theme: document.documentElement.dataset.theme
+    theme: document.documentElement.dataset.theme,
+    faultStrip: {
+      text: document.querySelector('#fault-distribution')?.textContent || '',
+      notice: document.querySelectorAll('#fault-distribution .distribution-hidden').length,
+      totals: document.querySelectorAll('#fault-distribution .distribution-total').length,
+      chips: document.querySelectorAll('#fault-distribution .distribution-chip').length
+    },
+    finishPromptHidden: document.querySelector('#finish-confirm')?.hidden
   }))()`);
   expect(initial.title === 'Redpen', `unexpected title ${initial.title}`);
   expect(initial.cases === 9, `expected 9 cases, got ${initial.cases}`);
   expect(initial.segments >= 6, `expected at least 6 segments, got ${initial.segments}`);
   expect(initial.graderEmpty, 'grader empty state did not render');
   expect(initial.radar, 'radar value polygon did not render');
+  expect(initial.faultStrip.totals === 0 && initial.faultStrip.chips === 0 && !/\d/.test(initial.faultStrip.text), `fault count or type mix is visible before reveal ${JSON.stringify(initial.faultStrip)}`);
+  expect(initial.faultStrip.notice === 1, `hidden fault notice did not render ${JSON.stringify(initial.faultStrip)}`);
+  expect(initial.finishPromptHidden !== false, 'finish confirmation is open before it was requested');
 
   await overflowNow('initial');
   const initialA11y = await evaluate(cdp, accessibilityProbeSource());
@@ -541,6 +592,44 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   expect(lockedAfterFeedback.locked && !lockedAfterFeedback.form, `submitted attempt did not lock after feedback ${JSON.stringify(lockedAfterFeedback)}`);
   expect(/Scored attempt locked/.test(lockedAfterFeedback.text), 'locked-attempt explanation did not render');
 
+  const beforeReveal = await evaluate(cdp, `(() => {
+    const card = (title) => Array.from(document.querySelectorAll('.case-card')).find((button) => button.textContent.includes(title));
+    const quadratic = card('Quadratic answer audit');
+    const untouched = card('Titration');
+    return {
+      status: quadratic ? quadratic.querySelector('.case-card-status')?.textContent || '' : '',
+      result: document.querySelector('.case-result-card')?.textContent || '',
+      totals: document.querySelectorAll('#fault-distribution .distribution-total').length,
+      chips: document.querySelectorAll('#fault-distribution .distribution-chip').length,
+      rubric: document.querySelector('.feedback-card .correction-score')?.textContent || '',
+      untouchedStatus: untouched ? untouched.querySelector('.case-card-status')?.textContent || '' : '',
+      finishPromptHidden: document.querySelector('#finish-confirm').hidden
+    };
+  })()`);
+  expect(/^1 fault caught · score \d+(?:\.\d+)?%$/.test(beforeReveal.status), `case list shows the seeded total or a wrong catch count before reveal ${JSON.stringify(beforeReveal)}`);
+  expect(/1 fault caught/.test(beforeReveal.result) && !/\d+\/\d+ caught/.test(beforeReveal.result), `case results show the seeded total before reveal ${JSON.stringify(beforeReveal)}`);
+  expect(beforeReveal.totals === 0 && beforeReveal.chips === 0, `fault count or type mix appeared before reveal ${JSON.stringify(beforeReveal)}`);
+  expect(/Correction rubric \d+%/.test(beforeReveal.rubric), `correction rubric score missing from feedback ${JSON.stringify(beforeReveal)}`);
+  expect(beforeReveal.untouchedStatus === 'No local evidence yet', `an untouched case shows evidence ${JSON.stringify(beforeReveal)}`);
+  expect(beforeReveal.finishPromptHidden, 'finish confirmation opened without a request');
+
+  const pageUrl = await evaluate(cdp, 'location.href');
+  const feedbackBeforeReload = await evaluate(cdp, `document.querySelector('.feedback-card')?.textContent || ''`);
+  await navigateAndWait(cdp, pageUrl);
+  await waitFor(cdp, `document.querySelectorAll('#segments .segment-card').length >= 6`, `${label} render after reload`);
+  await installExportProbe(cdp);
+  const restoredFeedback = await evaluate(cdp, `(() => ({
+    locked: document.querySelector('#grader-content .locked-attempt') !== null,
+    form: document.querySelector('#grader-content form.grader-form') !== null,
+    rubric: document.querySelector('.feedback-card .correction-score')?.textContent || '',
+    repair: document.querySelector('.feedback-card .expert-repair p')?.textContent || '',
+    text: document.querySelector('.feedback-card')?.textContent || ''
+  }))()`);
+  expect(restoredFeedback.locked && !restoredFeedback.form, `locked attempt was not restored after reload ${JSON.stringify(restoredFeedback)}`);
+  expect(/Correction rubric \d+%/.test(restoredFeedback.rubric), `locked rubric score did not survive the reload ${JSON.stringify(restoredFeedback)}`);
+  expect(restoredFeedback.repair.length > 20, `reference repair did not survive the reload ${JSON.stringify(restoredFeedback)}`);
+  expect(restoredFeedback.text === feedbackBeforeReload, `feedback changed across the reload ${JSON.stringify({ before: feedbackBeforeReload, after: restoredFeedback.text })}`);
+
   const keyResult = await evaluate(cdp, `(() => {
     const first = document.querySelector('[data-segment-id="quad-01"] .segment-select');
     first.focus();
@@ -553,6 +642,23 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   await waitFor(cdp, `document.querySelectorAll('.missed-detail').length >= 1`, `${label} missed fault reveal`);
   const scoreText = await evaluate(cdp, `document.querySelector('#score-overall')?.textContent || ''`);
   expect(/^\d+(?:\.\d+)?%$/.test(scoreText), `overall score did not render as a percent: ${scoreText}`);
+  const revealed = await evaluate(cdp, `(() => {
+    const quadratic = Array.from(document.querySelectorAll('.case-card')).find((button) => button.textContent.includes('Quadratic answer audit'));
+    return {
+      total: document.querySelector('#fault-distribution .distribution-total')?.textContent || '',
+      chips: Array.from(document.querySelectorAll('#fault-distribution .distribution-chip')).map((chip) => chip.textContent),
+      notice: document.querySelectorAll('#fault-distribution .distribution-hidden').length,
+      status: quadratic ? quadratic.querySelector('.case-card-status')?.textContent || '' : '',
+      result: document.querySelector('.case-result-card')?.textContent || '',
+      promptHidden: document.querySelector('#finish-confirm').hidden
+    };
+  })()`);
+  expect(revealed.total === '3 seeded faults', `revealed fault total expected 3 seeded faults, got ${JSON.stringify(revealed)}`);
+  expect(revealed.chips.length >= 2 && revealed.chips.every((chip) => / \d$/.test(chip)), `revealed type mix did not render ${JSON.stringify(revealed.chips)}`);
+  expect(revealed.notice === 0, `hidden fault notice is still shown after reveal ${JSON.stringify(revealed)}`);
+  expect(/1\/3 faults caught/.test(revealed.status), `case list does not show the total after reveal ${JSON.stringify(revealed)}`);
+  expect(/1\/3 faults caught/.test(revealed.result), `case results do not show the total after reveal ${JSON.stringify(revealed)}`);
+  expect(revealed.promptHidden, 'a case with marks asked for confirmation before finishing');
 
   await evaluate(cdp, `document.querySelector('[data-segment-id="quad-04"] .segment-select').click()`);
   await waitFor(cdp, `document.querySelector('#grader-content .locked-attempt') !== null`, `${label} revealed-case lock`);
@@ -564,7 +670,37 @@ async function verifyCoreFlow(cdp, label, options = {}) {
 
   await evaluate(cdp, `Array.from(document.querySelectorAll('.case-card')).find((button) => button.textContent.includes('Titration')).click()`);
   await waitFor(cdp, `document.querySelector('#case-title').textContent.includes('Titration')`, `${label} zero-mark case selection`);
+  const lockState = `(() => ({
+    cards: document.querySelectorAll('.case-result-card').length,
+    completed: Object.keys((JSON.parse(localStorage.getItem('redpen.progress.v1') || '{}').completedCases) || {}).length,
+    missed: document.querySelectorAll('#segments .segment-missed').length,
+    focus: document.activeElement?.id || '',
+    promptHidden: document.querySelector('#finish-confirm').hidden
+  }))()`;
   await evaluate(cdp, `document.querySelector('#finish-case').click()`);
+  await waitFor(cdp, `document.querySelector('#finish-confirm').hidden === false`, `${label} zero-mark confirmation`);
+  const prompted = await evaluate(cdp, lockState);
+  expect(prompted.cards === 1 && prompted.completed === 1, `an unmarked case locked before it was confirmed ${JSON.stringify(prompted)}`);
+  expect(prompted.missed === 0, `seeded faults were revealed before the unmarked case was confirmed ${JSON.stringify(prompted)}`);
+  expect(prompted.focus === 'finish-confirm-cancel', `confirmation should focus Keep grading, focused ${prompted.focus}`);
+  expect(/score of zero/.test(await evaluate(cdp, `document.querySelector('#finish-confirm-text').textContent`)), 'confirmation does not state that finishing scores zero');
+  const promptContrast = await evaluate(cdp, contrastProbeSource());
+  expect(promptContrast.length === 0, `confirmation panel contrast probe issues ${JSON.stringify(promptContrast)}`);
+  await evaluate(cdp, `document.querySelector('#finish-case').click()`);
+  await delay(150);
+  expect((await evaluate(cdp, lockState)).completed === 1, 'pressing Finish again locked an unmarked case without confirmation');
+  await evaluate(cdp, `document.querySelector('#finish-confirm-cancel').click()`);
+  await waitFor(cdp, `document.querySelector('#finish-confirm').hidden`, `${label} confirmation dismissed`);
+  const dismissed = await evaluate(cdp, lockState);
+  expect(dismissed.completed === 1 && dismissed.focus === 'finish-case', `Keep grading should leave the case open and refocus Finish ${JSON.stringify(dismissed)}`);
+  await evaluate(cdp, `document.querySelector('#finish-case').click()`);
+  await waitFor(cdp, `document.querySelector('#finish-confirm').hidden === false`, `${label} zero-mark confirmation reopened`);
+  await evaluate(cdp, `document.querySelector('#finish-confirm').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+  await waitFor(cdp, `document.querySelector('#finish-confirm').hidden`, `${label} confirmation closed by Escape`);
+  expect((await evaluate(cdp, lockState)).completed === 1, 'Escape confirmed an unmarked case instead of dismissing it');
+  await evaluate(cdp, `document.querySelector('#finish-case').click()`);
+  await waitFor(cdp, `document.querySelector('#finish-confirm').hidden === false`, `${label} zero-mark confirmation opened a third time`);
+  await evaluate(cdp, `document.querySelector('#finish-confirm-accept').click()`);
   await waitFor(cdp, `document.querySelectorAll('.case-result-card').length === 2`, `${label} zero-mark case evidence`);
   const zeroCompletion = await evaluate(cdp, `(() => {
     const raw = localStorage.getItem('redpen.progress.v1');
@@ -604,11 +740,14 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   await evaluate(cdp, `document.querySelector('#theme-toggle').click()`);
   const darkTheme = await evaluate(cdp, `document.documentElement.dataset.theme`);
   expect(darkTheme === 'dark', `theme toggle did not enter dark mode, got ${darkTheme}`);
+  const darkToggle = await evaluate(cdp, `(() => ({ name: document.querySelector('#theme-toggle').getAttribute('aria-label'), pressed: document.querySelector('#theme-toggle').hasAttribute('aria-pressed') }))()`);
+  expect(darkToggle.name === 'Switch to light theme' && !darkToggle.pressed, `dark theme toggle misreports its action ${JSON.stringify(darkToggle)}`);
   const darkContrast = await evaluate(cdp, contrastProbeSource());
   expect(darkContrast.length === 0, `dark contrast probe issues ${JSON.stringify(darkContrast)}`);
   await evaluate(cdp, `document.querySelector('#theme-toggle').click()`);
   const lightTheme = await evaluate(cdp, `document.documentElement.dataset.theme`);
   expect(lightTheme === 'light', `theme toggle did not return to light mode, got ${lightTheme}`);
+  expect((await evaluate(cdp, `document.querySelector('#theme-toggle').getAttribute('aria-label')`)) === 'Switch to dark theme', 'light theme toggle name does not name the dark theme');
 
   if (options.demo !== false) {
     await evaluate(cdp, `document.querySelector('#demo-button').click()`);
@@ -708,6 +847,65 @@ async function verifyOfflineReplay(cdp, url, label) {
 }
 
 
+// A failing origin must not break a page that is already cached. The stalling check runs on the
+// main origin and the 503 check on a second origin, so each starts with a fresh worker that
+// still waits on the network before it serves the cache.
+async function verifyDegradedOrigin(cdp, server, url, label) {
+  const failures = [];
+  const measurements = {};
+  const renderedCases = () => evaluate(cdp, `document.querySelectorAll('#case-list .case-card').length`);
+  const ensureControlled = async (pageUrl) => {
+    await evaluate(cdp, `navigator.serviceWorker ? navigator.serviceWorker.ready.then(() => true) : false`, true);
+    const controlled = () => evaluate(cdp, `Boolean(navigator.serviceWorker && navigator.serviceWorker.controller)`);
+    if (!(await controlled())) {
+      await navigateAndWait(cdp, pageUrl);
+      await evaluate(cdp, `navigator.serviceWorker ? navigator.serviceWorker.ready.then(() => true) : false`, true);
+    }
+    return controlled();
+  };
+  try {
+    await cdp.send('Network.enable');
+    if (!(await ensureControlled(url))) {
+      failures.push(`${label}: service worker did not control the page before the stalling origin check`);
+    } else {
+      server.origin.mode = 'stall';
+      server.origin.stallMs = ORIGIN_STALL_MS;
+      const started = Date.now();
+      await navigateAndWait(cdp, url);
+      measurements.stalledOriginLoadMs = Date.now() - started;
+      measurements.originStallMs = ORIGIN_STALL_MS;
+      const stalledCases = await renderedCases();
+      if (stalledCases !== 9) failures.push(`${label}: a stalling origin rendered ${stalledCases} cases instead of the cached 9`);
+      if (measurements.stalledOriginLoadMs >= ORIGIN_STALL_MS * 2) {
+        failures.push(`${label}: a stalling origin took ${measurements.stalledOriginLoadMs} ms to load the cached app`);
+      }
+    }
+
+    server.origin.mode = 'ok';
+    server.origin.stallMs = 0;
+    const altUrl = new URL('index.html', server.altUrl).toString();
+    await navigateAndWait(cdp, altUrl);
+    if (!(await ensureControlled(altUrl))) {
+      failures.push(`${label}: service worker did not control the page before the unavailable origin check`);
+    } else {
+      server.origin.mode = 'unavailable';
+      await navigateAndWait(cdp, altUrl);
+      const unavailableCases = await renderedCases();
+      const bodyText = await evaluate(cdp, `document.body ? document.body.textContent : ''`);
+      if (unavailableCases !== 9) failures.push(`${label}: a 503 origin rendered ${unavailableCases} cases instead of the cached 9`);
+      if (/origin unavailable/.test(bodyText)) failures.push(`${label}: the origin error page replaced the cached app`);
+    }
+  } catch (error) {
+    failures.push(`${label}: degraded origin check failed: ${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    server.origin.mode = 'ok';
+    server.origin.stallMs = 0;
+    await navigateAndWait(cdp, url).catch(() => {});
+  }
+  return { failures, measurements };
+}
+
+
 async function verifyLayoutOnly(cdp, label) {
   const failures = [];
   await waitFor(cdp, `document.querySelectorAll('#case-list .case-card').length === 9`, `${label} case list render`);
@@ -722,7 +920,7 @@ async function verifyLayoutOnly(cdp, label) {
   return failures;
 }
 
-async function verifyViewport({ chrome, url, label, viewport, screenshotPath, demo }) {
+async function verifyViewport({ chrome, url, label, viewport, screenshotPath, demo, server, measurements }) {
   const errors = [];
   const cdp = await prepareTarget(chrome, url, viewport, errors, label);
   try {
@@ -749,6 +947,11 @@ async function verifyViewport({ chrome, url, label, viewport, screenshotPath, de
       const screenshot = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
       await fs.writeFile(screenshotPath, Buffer.from(screenshot.data, 'base64'));
     }
+    if (server && measurements) {
+      const degraded = await verifyDegradedOrigin(cdp, server, url, label);
+      errors.push(...degraded.failures);
+      Object.assign(measurements, degraded.measurements);
+    }
   } catch (error) {
     errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
@@ -762,6 +965,7 @@ async function main() {
   const server = await startStaticServer(ROOT);
   const chrome = await launchChrome(1440, 1000);
   const allErrors = [];
+  const measurements = {};
   try {
     const httpUrl = new URL('index.html', server.url).toString();
     allErrors.push(...await verifyViewport({
@@ -770,7 +974,9 @@ async function main() {
       label: 'desktop-http',
       viewport: { width: 1440, height: 1000 },
       screenshotPath: path.join(screenshotDir, 'desktop-http.png'),
-      demo: true
+      demo: true,
+      server,
+      measurements
     }));
     for (const layoutCheck of [
       { label: 'laptop-http', viewport: { width: 1366, height: 768 } },
@@ -815,7 +1021,8 @@ async function main() {
     ok: allErrors.length === 0,
     errors: allErrors,
     checked: ['desktop-http', 'laptop-http', 'tablet-http', 'small-tablet-http', 'mobile-http', 'desktop-file'],
-    screenshots: ['verification/desktop-http.png', 'verification/mobile-http.png', 'verification/desktop-file.png']
+    screenshots: ['verification/desktop-http.png', 'verification/mobile-http.png', 'verification/desktop-file.png'],
+    measurements
   };
   console.log(JSON.stringify(report, null, 2));
   if (!report.ok) process.exitCode = 1;
