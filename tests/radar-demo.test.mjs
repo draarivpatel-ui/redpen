@@ -10,8 +10,8 @@ import {
   blindSpotSummary
 } from '../src/radar.js';
 import { JUDGE_DEMO_SCRIPT, createDemoAnnotation, createDemoAnnotations } from '../src/demo.js';
-import { getCaseById } from '../src/cases.js';
-import { evaluateCaseAttempt } from '../src/scoring.js';
+import { REDPEN_CASES, getCaseById } from '../src/cases.js';
+import { evaluateCaseAttempt, evaluatePortfolio } from '../src/scoring.js';
 import { ERROR_TYPE_IDS } from '../src/taxonomy.js';
 
 test('radarAngle starts at the top of the chart', () => {
@@ -67,9 +67,10 @@ test('radarAxisLines emits one centered line per category', () => {
   }
 });
 
-test('blindSpotSummary explains the empty state before evidence exists', () => {
-  assert.match(blindSpotSummary([]), /No graded evidence yet/);
-  assert.match(blindSpotSummary([{ untested: true }]), /No graded evidence yet/);
+test('blindSpotSummary explains the empty state before a case is revealed', () => {
+  assert.match(blindSpotSummary([]), /No catch rate is measured yet/);
+  assert.match(blindSpotSummary([{ untested: true }]), /No catch rate is measured yet/);
+  assert.doesNotMatch(blindSpotSummary([{ untested: true }]), /percent/);
 });
 
 test('blindSpotSummary names weakest and strongest measured categories', () => {
@@ -142,6 +143,23 @@ test('guided demo produces the intended precision and recall demonstration', () 
   assert.equal(evaluation.precision, 75);
   assert.equal(evaluation.recall, 100);
   assert.equal(evaluation.typeAccuracy, 100);
+});
+
+test('guided demo rates wait for the reveal the same way student evidence does', () => {
+  const annotations = createDemoAnnotations();
+  const running = evaluatePortfolio(REDPEN_CASES, annotations);
+  assert.equal(running.precision, 75);
+  assert.equal(running.recall, null);
+  assert.equal(running.falseAlarmRate, null);
+  assert.equal(running.totalSeededFaults, 0);
+  assert.equal(running.unfinished.caught, 3);
+  assert.ok(running.blindSpots.every((spot) => spot.untested));
+  const complete = evaluatePortfolio(REDPEN_CASES, annotations, { [JUDGE_DEMO_SCRIPT.caseId]: true });
+  assert.equal(complete.recall, 100);
+  assert.equal(complete.falseAlarmRate, 25);
+  assert.equal(complete.totalSeededFaults, 3);
+  assert.equal(complete.blindSpots.find((spot) => spot.id === 'unit-mismatch').seeded, 1);
+  assert.equal(complete.blindSpots.find((spot) => spot.id === 'boundary-error').falseFlags, 1);
 });
 
 test('guided demo evaluation is deterministic across repeated runs', () => {

@@ -501,6 +501,28 @@ async function verifyCoreFlow(cdp, label, options = {}) {
     expect(overflow.overflowElements.length === 0, `${stage} unclipped overflowing elements ${JSON.stringify(overflow.overflowElements)}`);
   };
 
+  // The dashboard state that depends on the answer key of a case: two rate cards, the error type
+  // table rows as "Type | Caught | Catch rate | Wrong type | False flags", and the radar summary.
+  const keyDependentState = () => evaluate(cdp, `(() => ({
+    recall: document.querySelector('#score-recall')?.textContent || '',
+    falseAlarm: document.querySelector('#score-false-alarm')?.textContent || '',
+    rows: Array.from(document.querySelectorAll('#type-table-body tr')).map((row) => Array.from(row.querySelectorAll('th, td')).map((cell) => cell.textContent).join(' | ')),
+    radar: document.querySelector('#radar-summary')?.textContent || '',
+    note: document.querySelector('#type-table-note')?.hidden ? '' : document.querySelector('#type-table-note')?.textContent || '',
+    totals: document.querySelectorAll('#fault-distribution .distribution-total').length
+  }))()`);
+
+  const expectNoSeededTotal = (state, stage, waitingRow, waitingNote) => {
+    expect(state.recall === 'Not measured', `${stage} recall is measured before a reveal: ${state.recall}`);
+    expect(state.falseAlarm === 'Not measured', `${stage} false-alarm avoidance is measured before a reveal: ${state.falseAlarm}`);
+    expect(state.rows.length === 5 && state.rows.every((row) => !/\d+\/\d+/.test(row)), `${stage} error type table shows a seeded total before a reveal ${JSON.stringify(state.rows)}`);
+    expect(state.rows.every((row) => !/\d(?:\d|\.)*%|blind spot/.test(row)), `${stage} error type table shows a catch rate before a reveal ${JSON.stringify(state.rows)}`);
+    expect(!/percent/.test(state.radar), `${stage} radar summary reports a catch rate before a reveal: ${state.radar}`);
+    expect(state.totals === 0, `${stage} fault total appeared in the case view before a reveal`);
+    if (waitingRow) expect(state.rows.includes(waitingRow), `${stage} error type table is missing the waiting catch ${JSON.stringify(state.rows)}`);
+    if (waitingNote) expect(state.note === waitingNote, `${stage} waiting note mismatch: ${state.note}`);
+  };
+
   await waitFor(cdp, `document.querySelectorAll('#case-list .case-card').length === 9`, `${label} case list render`);
   await waitFor(cdp, `document.querySelectorAll('#segments .segment-card').length >= 6`, `${label} segment render`);
   await installExportProbe(cdp);
@@ -613,6 +635,42 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   expect(beforeReveal.untouchedStatus === 'No local evidence yet', `an untouched case shows evidence ${JSON.stringify(beforeReveal)}`);
   expect(beforeReveal.finishPromptHidden, 'finish confirmation opened without a request');
 
+  // One correct mark must not report the seeded total or the type mix of the unfinished case.
+  expectNoSeededTotal(
+    await keyDependentState(),
+    `${label} after one correct mark`,
+    'Sign / algebra | 1 catch in an unfinished case | not measured | 0 | 0',
+    'Not counted yet, in 1 unfinished case: 1 catch, 0 wrong-type marks, 0 false flags. They are added when each case is revealed.'
+  );
+
+  for (const id of ['export-json', 'export-csv', 'export-markdown']) {
+    await evaluate(cdp, `document.querySelector('#${id}').click()`);
+    await delay(120);
+  }
+  await waitFor(cdp, `window.__redpenExportProbe && window.__redpenExportProbe.length === 3`, `${label} export capture before a reveal`);
+  const unfinishedExports = await evaluate(cdp, `(async () => {
+    const texts = await Promise.all(window.__redpenExportProbe.map((blob) => blob.text()));
+    const report = JSON.parse(texts[0]);
+    const markdown = texts[2].split('\\n');
+    return {
+      summary: report.summary,
+      seeded: report.blindSpots.map((spot) => spot.seeded),
+      caseRecall: report.cases.map((row) => row.recall),
+      markdownRecall: markdown.includes('| Recall | not measured |'),
+      markdownRow: markdown.includes('| Sign / algebra | 1 catch in an unfinished case | 0 | not measured | 0 | 0 |'),
+      markdownRate: /33\\.3/.test(texts[2]),
+      csvLines: texts[1].trimEnd().split('\\n')
+    };
+  })()`, true);
+  const unfinishedSummary = unfinishedExports.summary;
+  expect(unfinishedSummary.totalSeededFaults === 0 && unfinishedSummary.missedFaults === 0, `JSON export reports a seeded total before a reveal ${JSON.stringify(unfinishedSummary)}`);
+  expect(unfinishedSummary.caughtFaults === 0 && unfinishedSummary.unfinishedCaught === 1, `JSON export does not list the waiting catch ${JSON.stringify(unfinishedSummary)}`);
+  expect(unfinishedSummary.recall === null && unfinishedSummary.falseAlarmRate === null, `JSON export reports a rate before a reveal ${JSON.stringify(unfinishedSummary)}`);
+  expect(unfinishedExports.seeded.length === 5 && unfinishedExports.seeded.every((count) => count === 0), `JSON export reports a seeded count per type before a reveal ${JSON.stringify(unfinishedExports.seeded)}`);
+  expect(unfinishedExports.caseRecall.length === 1 && unfinishedExports.caseRecall[0] === null, `JSON export reports case recall before a reveal ${JSON.stringify(unfinishedExports.caseRecall)}`);
+  expect(unfinishedExports.markdownRecall && unfinishedExports.markdownRow && !unfinishedExports.markdownRate, `Markdown export reports a seeded total before a reveal ${JSON.stringify({ recall: unfinishedExports.markdownRecall, row: unfinishedExports.markdownRow, rate: unfinishedExports.markdownRate })}`);
+  expect(unfinishedExports.csvLines.length === 2 && /^annotation,algebra-quadratic-audit,/.test(unfinishedExports.csvLines[1]), `CSV export carries more than the marks made before a reveal ${JSON.stringify(unfinishedExports.csvLines)}`);
+
   const pageUrl = await evaluate(cdp, 'location.href');
   const feedbackBeforeReload = await evaluate(cdp, `document.querySelector('.feedback-card')?.textContent || ''`);
   await navigateAndWait(cdp, pageUrl);
@@ -638,6 +696,29 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   })()`);
   expect(keyResult === 'quad-02', `arrow key movement expected quad-02, got ${keyResult}`);
 
+  // One false alarm used to reveal the clean step count, and with it the seeded total.
+  await evaluate(cdp, `document.querySelector('[data-segment-id="quad-02"] .segment-select').click()`);
+  await waitFor(cdp, `document.querySelector('#grader-content form.grader-form') !== null`, `${label} false alarm form`);
+  await evaluate(cdp, `(() => {
+    const input = document.querySelector('input[name="error-type"][value="boundary-error"]');
+    input.checked = true;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    const correction = document.querySelector('#correction-input');
+    correction.value = 'This step should be checked against the original equation before it is trusted.';
+    correction.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`);
+  await evaluate(cdp, `document.querySelector('#grader-content form.grader-form').requestSubmit()`);
+  await waitFor(cdp, `(document.querySelector('.feedback-card')?.textContent || '').includes('False alarm')`, `${label} false alarm feedback`);
+  expectNoSeededTotal(
+    await keyDependentState(),
+    `${label} after one false alarm`,
+    'Sign / algebra | 1 catch in an unfinished case | not measured | 0 | 0',
+    'Not counted yet, in 1 unfinished case: 1 catch, 0 wrong-type marks, 1 false flag. They are added when each case is revealed.'
+  );
+  const afterFalseAlarm = await evaluate(cdp, `document.querySelector('.case-result-card')?.textContent || ''`);
+  expect(/1 fault caught · 1 false alarms · 0 wrong type marks/.test(afterFalseAlarm), `case results do not show the false alarm made before a reveal: ${afterFalseAlarm}`);
+
   await evaluate(cdp, `document.querySelector('#finish-case').click()`);
   await waitFor(cdp, `document.querySelectorAll('.missed-detail').length >= 1`, `${label} missed fault reveal`);
   const scoreText = await evaluate(cdp, `document.querySelector('#score-overall')?.textContent || ''`);
@@ -659,6 +740,34 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   expect(/1\/3 faults caught/.test(revealed.status), `case list does not show the total after reveal ${JSON.stringify(revealed)}`);
   expect(/1\/3 faults caught/.test(revealed.result), `case results do not show the total after reveal ${JSON.stringify(revealed)}`);
   expect(revealed.promptHidden, 'a case with marks asked for confirmation before finishing');
+
+  // The reveal is what makes the seeded totals and the rates reportable.
+  const revealedRates = await keyDependentState();
+  expect(revealedRates.recall === '33.3%', `recall after the reveal expected 33.3%, got ${revealedRates.recall}`);
+  expect(revealedRates.falseAlarm === '75%', `false-alarm avoidance after the reveal expected 75%, got ${revealedRates.falseAlarm}`);
+  expect(revealedRates.rows.includes('Sign / algebra | 1/2 | 50%, blind spot | 0 | 0'), `error type table after the reveal ${JSON.stringify(revealedRates.rows)}`);
+  expect(revealedRates.rows.includes('Logical leap | 0/1 | 0%, blind spot | 0 | 0'), `error type table after the reveal ${JSON.stringify(revealedRates.rows)}`);
+  expect(revealedRates.rows.includes('Boundary error | untested | not measured | 0 | 1'), `error type table after the reveal ${JSON.stringify(revealedRates.rows)}`);
+  expect(revealedRates.note === '', `waiting note is still shown after every started case was revealed: ${revealedRates.note}`);
+
+  const completionBefore = await evaluate(cdp, `(JSON.parse(localStorage.getItem('redpen.progress.v1')).completedCases || {})['algebra-quadratic-audit']`);
+  await evaluate(cdp, `(() => {
+    const finish = document.querySelector('#finish-case');
+    finish.click();
+    finish.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    return true;
+  })()`);
+  await delay(150);
+  const repeatFinish = await evaluate(cdp, `(() => ({
+    completedAt: (JSON.parse(localStorage.getItem('redpen.progress.v1')).completedCases || {})['algebra-quadratic-audit'],
+    promptHidden: document.querySelector('#finish-confirm').hidden,
+    finishDisabled: document.querySelector('#finish-case').disabled,
+    focus: document.activeElement?.id || ''
+  }))()`);
+  expect(repeatFinish.finishDisabled, 'Finish is still enabled on a revealed case');
+  expect(repeatFinish.completedAt === completionBefore, `Finish on a revealed case restamped its completion time ${JSON.stringify({ before: completionBefore, after: repeatFinish.completedAt })}`);
+  expect(repeatFinish.promptHidden, 'Finish on a revealed case opened the zero mark confirmation');
+  expect(repeatFinish.focus === 'fault-distribution', `focus should move to the revealed answers, focused ${repeatFinish.focus}`);
 
   await evaluate(cdp, `document.querySelector('[data-segment-id="quad-04"] .segment-select').click()`);
   await waitFor(cdp, `document.querySelector('#grader-content .locked-attempt') !== null`, `${label} revealed-case lock`);
@@ -714,6 +823,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   expect(zeroCompletion.completed.length === 2, `expected two completed grading passes ${JSON.stringify(zeroCompletion)}`);
   expect(zeroCompletion.cards === 2, `zero-mark completion missing from case results ${JSON.stringify(zeroCompletion)}`);
   expect(zeroCompletion.recall === '16.7%', `zero-mark completion should lower pooled recall to 16.7%, got ${zeroCompletion.recall}`);
+  expect(await evaluate(cdp, `document.querySelector('#finish-case').disabled`), 'Finish is still enabled on a revealed case with no marks');
 
   for (const id of ['export-json', 'export-csv', 'export-markdown']) {
     await evaluate(cdp, `document.querySelector('#${id}').click()`);
@@ -733,6 +843,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   })()`, true);
   expect(exportCheck.json === 'redpen-report/v1', `JSON export schema mismatch ${exportCheck.json}`);
   expect(exportCheck.report.summary.completedCases === 2 && exportCheck.report.cases.length === 2, `JSON export omitted completed evidence ${JSON.stringify(exportCheck.report.summary)}`);
+  expect(exportCheck.report.summary.totalSeededFaults === 6 && exportCheck.report.summary.recall === 16.7, `JSON export does not report the totals of two revealed cases ${JSON.stringify(exportCheck.report.summary)}`);
   expect(/^record_type,case_id/.test(exportCheck.csvHeader), `CSV export header mismatch ${exportCheck.csvHeader}`);
   expect(exportCheck.csvCompletionRows === 2, `CSV export completion rows expected 2, got ${exportCheck.csvCompletionRows}`);
   expect(exportCheck.markdownTitle === '# Redpen local grading report', `Markdown export title mismatch ${exportCheck.markdownTitle}`);

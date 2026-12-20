@@ -1,6 +1,6 @@
 import { REDPEN_CASES, getCaseById, seededFaultSummary } from './cases.js';
 import { ERROR_TYPES, errorTypeById } from './taxonomy.js';
-import { evaluateCaseAttempt, evaluatePortfolio, nextPracticeRecommendation, annotationOutcome, caughtFaultLabel, clampConfidence, finishNeedsConfirmation, latestLockedAnnotation } from './scoring.js';
+import { evaluateCaseAttempt, evaluatePortfolio, nextPracticeRecommendation, annotationOutcome, caughtFaultLabel, clampConfidence, finishNeedsConfirmation, latestLockedAnnotation, blindSpotCaughtLabel, unfinishedCatchLabel, unfinishedMarksLabel } from './scoring.js';
 import { radarPolygonPoints, radarRingPoints, radarAxisLines, radarPoint, blindSpotSummary } from './radar.js';
 import { loadProgressFromStorage, saveProgressToStorage, REDPEN_STORAGE_KEY } from './storage.js';
 import { buildCsvReport, buildJsonReport, buildMarkdownReport, exportFileNames } from './exporters.js';
@@ -93,8 +93,10 @@ function activeAnnotations() {
   return state.viewMode === 'demo' ? state.demo.annotations : state.progress.annotations;
 }
 
+// A revealed case counts as finished evidence in either view: the stored completions of the
+// student, or the cases the guided demo has revealed.
 function activeCompletedCases() {
-  return state.viewMode === 'student' ? state.progress.completedCases : {};
+  return state.viewMode === 'student' ? state.progress.completedCases : state.demo.revealedCases;
 }
 
 function activeCase() {
@@ -118,6 +120,11 @@ function setText(element, value) {
   element.textContent = value;
 }
 
+// A rate that needs the answer key of a case is null until a case is revealed.
+function rateLabel(value) {
+  return value === null ? 'Not measured' : `${value}%`;
+}
+
 function clearChildren(element) {
   while (element.firstChild) element.removeChild(element.firstChild);
 }
@@ -139,7 +146,7 @@ function initialize() {
     'segments', 'finish-case', 'finish-confirm', 'finish-confirm-accept', 'finish-confirm-cancel',
     'grader-content', 'feedback-panel', 'demo-banner', 'demo-note', 'return-student',
     'score-overall', 'score-precision', 'score-recall', 'score-type', 'score-correction', 'score-calibration',
-    'score-false-alarm', 'radar-chart', 'radar-summary', 'type-table-body', 'case-results', 'recommendation',
+    'score-false-alarm', 'radar-chart', 'radar-summary', 'type-table-body', 'type-table-note', 'case-results', 'recommendation',
     'evidence-mode', 'live-region', 'sw-state'
   ]) {
     dom[id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())] = byId(id);
@@ -269,7 +276,7 @@ function renderCase() {
   renderFaultDistribution(caseData);
   renderFinishPrompt(caseData);
   renderSegments(caseData);
-  dom.finishCase.disabled = state.viewMode === 'demo' && state.demo.active;
+  dom.finishCase.disabled = caseIsRevealed(caseData.id) || (state.viewMode === 'demo' && state.demo.active);
 }
 
 function renderSourcePacket(caseData) {
@@ -307,7 +314,9 @@ function renderFaultDistribution(caseData) {
 }
 
 function renderFinishPrompt(caseData) {
-  const open = state.finishPromptCaseId === caseData.id && finishNeedsConfirmation(caseData, activeAnnotations());
+  const open = state.finishPromptCaseId === caseData.id
+    && !caseIsRevealed(caseData.id)
+    && finishNeedsConfirmation(caseData, activeAnnotations());
   if (!open) state.finishPromptCaseId = null;
   dom.finishConfirm.hidden = !open;
 }
@@ -730,8 +739,10 @@ function renderFeedback() {
   dom.feedbackPanel.appendChild(card);
 }
 
+// Revealing a case is a one way step for that case, so Finish does nothing once it is revealed.
 function requestFinishCase() {
   const caseData = activeCase();
+  if (caseIsRevealed(caseData.id)) return;
   if (!finishNeedsConfirmation(caseData, activeAnnotations())) {
     finishActiveCase();
     return;
@@ -746,6 +757,7 @@ function requestFinishCase() {
 
 function finishActiveCase() {
   const caseData = activeCase();
+  if (caseIsRevealed(caseData.id)) return;
   if (state.viewMode === 'demo') {
     state.demo.revealedCases[caseData.id] = true;
     state.demo.completedAt = new Date().toISOString();
@@ -758,6 +770,8 @@ function finishActiveCase() {
   state.finishPromptCaseId = null;
   renderAll();
   announce(`Case review complete. Score ${evaluation.overall} percent. ${evaluation.missedFaults} missed faults are now revealed.`);
+  // Finish is disabled once the case is revealed, so focus moves to the answers that were revealed.
+  dom.faultDistribution.focus({ preventScroll: true });
   dom.caseResults.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
 }
 
@@ -769,19 +783,19 @@ function renderDashboard() {
     : 'Student evidence stored locally in this browser.';
   setText(dom.scoreOverall, `${portfolio.overall}%`);
   setText(dom.scorePrecision, `${portfolio.precision}%`);
-  setText(dom.scoreRecall, `${portfolio.recall}%`);
+  setText(dom.scoreRecall, rateLabel(portfolio.recall));
   setText(dom.scoreType, `${portfolio.typeAccuracy}%`);
   setText(dom.scoreCorrection, `${portfolio.correctionMean}%`);
   setText(dom.scoreCalibration, `${portfolio.calibrationScore}%`);
-  setText(dom.scoreFalseAlarm, `${Math.round((100 - portfolio.falseAlarmRate) * 10) / 10}%`);
-  renderRadar(portfolio.blindSpots);
-  renderTypeTable(portfolio.blindSpots);
+  setText(dom.scoreFalseAlarm, rateLabel(portfolio.falseAlarmRate === null ? null : Math.round((100 - portfolio.falseAlarmRate) * 10) / 10));
+  renderRadar(portfolio.blindSpots, portfolio.unfinished);
+  renderTypeTable(portfolio);
   renderCaseResults(portfolio);
   renderRecommendation();
   if (!state.demo.active && state.viewMode === 'student') updateStorageState();
 }
 
-function renderRadar(spots) {
+function renderRadar(spots, unfinished) {
   const values = spots.map((spot) => spot.untested ? 0 : spot.catchRate);
   const cx = 160;
   const cy = 124;
@@ -803,21 +817,23 @@ function renderRadar(spots) {
   }).join('');
   dom.radarChart.innerHTML = `${rings}${axes}<polygon class="radar-value" points="${polygon}"></polygon>${dots}${labels}`;
   const baseSummary = blindSpotSummary(spots);
-  const summary = spots.some((spot) => spot.untested)
-    ? `${baseSummary} Hollow center points mark categories not yet tested.`
-    : baseSummary;
+  const waiting = unfinished && unfinished.caught > 0 ? unfinishedCatchLabel(unfinished) : '';
+  let summary = [baseSummary, waiting].filter(Boolean).join(' ');
+  if (spots.some((spot) => spot.untested)) {
+    summary = `${summary} Hollow center points mark categories not yet tested.`;
+  }
   dom.radarChart.setAttribute('aria-label', summary);
   setText(dom.radarSummary, summary);
 }
 
-function renderTypeTable(spots) {
+function renderTypeTable(portfolio) {
   clearChildren(dom.typeTableBody);
-  for (const spot of spots) {
+  for (const spot of portfolio.blindSpots) {
     const row = document.createElement('tr');
     row.setAttribute('role', 'row');
     const cells = [
       ['Type', spot.name],
-      ['Caught', spot.untested ? 'untested' : `${spot.caught}/${spot.seeded}`],
+      ['Caught', blindSpotCaughtLabel(spot)],
       ['Catch rate', spot.untested ? 'not measured' : `${spot.catchPercent}%${spot.blindSpot ? ', blind spot' : ''}`],
       ['Wrong type', String(spot.wrongType)],
       ['False flags', String(spot.falseFlags)]
@@ -837,6 +853,9 @@ function renderTypeTable(spots) {
     row.className = spot.blindSpot ? 'blind-row' : '';
     dom.typeTableBody.appendChild(row);
   }
+  const waiting = portfolio.unfinishedCases > 0;
+  dom.typeTableNote.hidden = !waiting;
+  if (waiting) dom.typeTableNote.textContent = unfinishedMarksLabel(portfolio.unfinished);
 }
 
 function renderCaseResults(portfolio) {

@@ -574,6 +574,16 @@ h3 {
   font-size: 0.88rem;
 }
 
+/* Finish is disabled once a case is revealed or while the guided demo runs. It keeps full opacity
+   so its label stays readable in both themes. */
+#finish-case:disabled {
+  border-color: var(--rule);
+  background: var(--surface-muted);
+  color: var(--ink-soft);
+  box-shadow: none;
+  opacity: 1;
+}
+
 .finish-confirm {
   display: grid;
   gap: 0.55rem;
@@ -1221,7 +1231,8 @@ textarea:focus {
   font-weight: 650;
 }
 
-.radar-summary {
+.radar-summary,
+.type-note {
   margin: 0.5rem 0 0;
   color: var(--ink-soft);
   font-size: 0.88rem;

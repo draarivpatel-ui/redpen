@@ -48,7 +48,7 @@ export function radarAxisLines(count, centerX, centerY, radius) {
 
 export function blindSpotSummary(spots) {
   const tested = (spots || []).filter((spot) => !spot.untested);
-  if (!tested.length) return 'No graded evidence yet. The radar will activate after the first annotation.';
+  if (!tested.length) return 'No catch rate is measured yet. Catch rates appear as cases are revealed.';
   const weakest = tested.slice().sort((a, b) => a.catchRate - b.catchRate)[0];
   const strongest = tested.slice().sort((a, b) => b.catchRate - a.catchRate)[0];
   return `${weakest.name} is the weakest measured category at ${weakest.catchPercent} percent. ${strongest.name} is strongest at ${strongest.catchPercent} percent.`;

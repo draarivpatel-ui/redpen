@@ -195,13 +195,13 @@ test('attemptedCaseIds deduplicates case ids in first-seen order', () => {
   assert.deepEqual(attemptedCaseIds(annotations), ['algebra-quadratic-audit', 'physics-projectile-audit']);
 });
 
-test('blind spots count seeded catches, wrong types, false flags, and untested categories', () => {
+test('blind spots count seeded catches, wrong types, false flags, and untested categories in revealed cases', () => {
   const annotations = [
     annotation('algebra-quadratic-audit', 'quad-03', 'sign-algebra'),
     annotation('algebra-quadratic-audit', 'quad-04', 'logical-leap'),
     annotation('algebra-quadratic-audit', 'quad-05', 'boundary-error')
   ];
-  const spots = computeBlindSpots(REDPEN_CASES, annotations);
+  const spots = computeBlindSpots(REDPEN_CASES, annotations, { 'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z' });
   const sign = spots.find((spot) => spot.id === 'sign-algebra');
   const citation = spots.find((spot) => spot.id === 'citation-hallucination');
   const boundary = spots.find((spot) => spot.id === 'boundary-error');
@@ -212,13 +212,19 @@ test('blind spots count seeded catches, wrong types, false flags, and untested c
   assert.equal(citation.untested, true);
 });
 
-test('portfolio aggregation pools rates across cases using their natural denominators', () => {
+test('portfolio aggregation pools rates across revealed cases using their natural denominators', () => {
   const annotations = [
     annotation('algebra-quadratic-audit', 'quad-03', 'sign-algebra', 100),
     annotation('physics-projectile-audit', 'proj-03', 'unit-mismatch', 100)
   ];
-  const portfolio = evaluatePortfolio(REDPEN_CASES, annotations);
+  const completedCases = {
+    'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z',
+    'physics-projectile-audit': '2026-01-03T00:00:00.000Z'
+  };
+  const portfolio = evaluatePortfolio(REDPEN_CASES, annotations, completedCases);
   assert.equal(portfolio.attemptedCases, 2);
+  assert.equal(portfolio.revealedCases, 2);
+  assert.equal(portfolio.unfinishedCases, 0);
   assert.equal(portfolio.totalSeededFaults, 6);
   assert.equal(portfolio.caughtFaults, 2);
   assert.equal(portfolio.missedFaults, 4);
@@ -236,7 +242,11 @@ test('portfolio precision and type accuracy use pooled denominators rather than 
     annotation(physics.id, 'proj-05', 'unit-mismatch', 100),
     ...physics.segments.filter((segment) => !segment.fault).map((segment, index) => annotation(physics.id, segment.id, 'boundary-error', 40, null, index + 3))
   ];
-  const portfolio = evaluatePortfolio(REDPEN_CASES, annotations);
+  const completedCases = {
+    'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z',
+    'physics-projectile-audit': '2026-01-03T00:00:00.000Z'
+  };
+  const portfolio = evaluatePortfolio(REDPEN_CASES, annotations, completedCases);
   assert.equal(portfolio.caughtFaults, 3);
   assert.equal(portfolio.precision, 42.9);
   assert.notEqual(portfolio.precision, 66.7);
@@ -282,7 +292,7 @@ test('recommendation chooses an unattempted case when no evidence exists', () =>
 
 test('recommendation chooses practice for the weakest measured blind spot', () => {
   const annotations = [annotation('algebra-quadratic-audit', 'quad-03', 'logical-leap')];
-  const recommendation = nextPracticeRecommendation(REDPEN_CASES, annotations);
+  const recommendation = nextPracticeRecommendation(REDPEN_CASES, annotations, { 'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z' });
   assert.equal(recommendation.kind, 'blind-spot');
   assert.equal(recommendation.type, 'sign-algebra');
   assert.ok(recommendation.caseId);

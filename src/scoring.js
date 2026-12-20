@@ -29,6 +29,36 @@ export function caughtFaultLabel(evaluation, revealed) {
   return `${count} ${count === 1 ? 'fault' : 'faults'} caught`;
 }
 
+function countLabel(count, singular, plural) {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+// A case that has marks but is not revealed yet is unfinished. Its catches are the student's own
+// evidence, so the table lists them without the seeded total that is still hidden.
+export function blindSpotCaughtLabel(spot) {
+  if (!spot.unfinishedCaught) return spot.untested ? 'untested' : `${spot.caught}/${spot.seeded}`;
+  const waiting = spot.unfinishedCaught === 1
+    ? '1 catch in an unfinished case'
+    : `${spot.unfinishedCaught} catches in unfinished cases`;
+  return spot.untested ? waiting : `${spot.caught}/${spot.seeded} and ${waiting}`;
+}
+
+export function unfinishedCatchLabel(unfinished) {
+  const catches = countLabel(unfinished.caught, 'catch', 'catches');
+  const cases = countLabel(unfinished.cases, 'unfinished case', 'unfinished cases');
+  return `${catches} in ${cases} ${unfinished.caught === 1 ? 'is' : 'are'} waiting to be counted.`;
+}
+
+export function unfinishedMarksLabel(unfinished) {
+  const where = unfinished.cases === 1 ? 'in 1 unfinished case' : `in ${unfinished.cases} unfinished cases`;
+  const marks = [
+    countLabel(unfinished.caught, 'catch', 'catches'),
+    countLabel(unfinished.wrongType, 'wrong-type mark', 'wrong-type marks'),
+    countLabel(unfinished.falseFlags, 'false flag', 'false flags')
+  ];
+  return `Not counted yet, ${where}: ${marks.join(', ')}. They are added when each case is revealed.`;
+}
+
 // Revealing a case locks it and shows every seeded fault, so an unmarked case asks first.
 export function finishNeedsConfirmation(caseData, annotations) {
   if (!caseData) return false;
@@ -161,6 +191,9 @@ export function attemptedCaseIds(annotations, completedCases = {}) {
   return ids;
 }
 
+// How many faults a case seeds, which types they are, and so how many steps are clean belong to
+// its answer key. They are counted here only for a case that is revealed. A finished case
+// (completedCases) is always a revealed one.
 export function computeBlindSpots(cases, annotations, completedCases = {}) {
   const attempted = new Set(attemptedCaseIds(annotations, completedCases));
   const relevantCases = (cases || []).filter((caseData) => attempted.has(caseData.id));
@@ -169,18 +202,25 @@ export function computeBlindSpots(cases, annotations, completedCases = {}) {
     let caught = 0;
     let wrongType = 0;
     let falseFlags = 0;
+    let unfinishedCaught = 0;
     for (const caseData of relevantCases) {
+      const revealed = Boolean(completedCases[caseData.id]);
       const latest = latestAnnotationsBySegment(annotations, caseData.id);
       for (const segment of caseData.segments) {
         const annotation = latest.get(segment.id);
-        if (segment.fault && segment.fault.type === type.id) {
-          seeded += 1;
-          if (annotation) {
-            if (annotation.type === type.id) caught += 1;
-            else wrongType += 1;
-          }
+        if (!segment.fault) {
+          if (revealed && annotation && annotation.type === type.id) falseFlags += 1;
+          continue;
         }
-        if (!segment.fault && annotation && annotation.type === type.id) falseFlags += 1;
+        if (segment.fault.type !== type.id) continue;
+        if (!revealed) {
+          if (annotation && annotation.type === type.id) unfinishedCaught += 1;
+          continue;
+        }
+        seeded += 1;
+        if (!annotation) continue;
+        if (annotation.type === type.id) caught += 1;
+        else wrongType += 1;
       }
     }
     const catchRate = ratio(caught, seeded);
@@ -194,6 +234,7 @@ export function computeBlindSpots(cases, annotations, completedCases = {}) {
       caught,
       wrongType,
       falseFlags,
+      unfinishedCaught,
       catchRate,
       catchPercent: round1(catchRate * 100),
       blindSpot: seeded > 0 && catchRate < 0.67,
@@ -221,6 +262,19 @@ export function evaluatePortfolio(cases, annotations, completedCases = {}) {
     sum.wrongType += evaluation.wrongType;
     sum.correctionScore += evaluation.correctionScoreTotal;
     sum.calibrationSquaredError += evaluation.calibrationSquaredError;
+    if (completedCases[evaluation.caseId]) {
+      sum.revealed.cases += 1;
+      sum.revealed.faults += evaluation.faultCount;
+      sum.revealed.clean += evaluation.cleanCount;
+      sum.revealed.caught += evaluation.correctDetections;
+      sum.revealed.missed += evaluation.missedFaults;
+      sum.revealed.falsePositives += evaluation.falsePositives;
+    } else {
+      sum.unfinished.cases += 1;
+      sum.unfinished.caught += evaluation.correctDetections;
+      sum.unfinished.wrongType += evaluation.wrongType;
+      sum.unfinished.falseFlags += evaluation.falsePositives;
+    }
     return sum;
   }, {
     faults: 0,
@@ -232,7 +286,9 @@ export function evaluatePortfolio(cases, annotations, completedCases = {}) {
     missed: 0,
     wrongType: 0,
     correctionScore: 0,
-    calibrationSquaredError: 0
+    calibrationSquaredError: 0,
+    revealed: { cases: 0, faults: 0, clean: 0, caught: 0, missed: 0, falsePositives: 0 },
+    unfinished: { cases: 0, caught: 0, wrongType: 0, falseFlags: 0 }
   });
   const precision = ratio(totals.caught, totals.marks);
   const recall = ratio(totals.caught, totals.faults);
@@ -243,23 +299,31 @@ export function evaluatePortfolio(cases, annotations, completedCases = {}) {
   const calibrationError = totals.marks ? totals.calibrationSquaredError / totals.marks : 1;
   const calibrationScore = Math.max(0, 1 - calibrationError);
   const engagement = totals.marks ? 1 : 0;
+  // The overall score keeps every attempted case, so it stays a running score while a case is in
+  // progress. The rates whose denominators are answer key counts are reported for revealed cases
+  // only, and are null until a case is revealed.
   const overall01 = engagement * ((0.35 * f1) + (0.20 * typeAccuracy * recall) + (0.20 * correctionMean * recall) + (0.15 * calibrationScore) + (0.10 * (1 - falseAlarmRate)));
+  const revealedRecall = totals.revealed.faults ? ratio(totals.revealed.caught, totals.revealed.faults) : null;
+  const revealedFalseAlarmRate = totals.revealed.clean ? ratio(totals.revealed.falsePositives, totals.revealed.clean) : null;
   return Object.freeze({
     attemptedCases: evaluations.length,
+    revealedCases: totals.revealed.cases,
+    unfinishedCases: totals.unfinished.cases,
     evaluations: Object.freeze(evaluations),
-    totalSeededFaults: totals.faults,
-    caughtFaults: totals.caught,
+    totalSeededFaults: totals.revealed.faults,
+    caughtFaults: totals.revealed.caught,
+    missedFaults: totals.revealed.missed,
+    unfinished: Object.freeze({ ...totals.unfinished }),
     falsePositives: totals.falsePositives,
-    missedFaults: totals.missed,
     wrongType: totals.wrongType,
     overall: round1(overall01 * 100),
     precision: round1(precision * 100),
-    recall: round1(recall * 100),
+    recall: revealedRecall === null ? null : round1(revealedRecall * 100),
     f1: round1(f1 * 100),
     typeAccuracy: round1(typeAccuracy * 100),
     correctionMean: round1(correctionMean * 100),
     calibrationScore: round1(calibrationScore * 100),
-    falseAlarmRate: round1(falseAlarmRate * 100),
+    falseAlarmRate: revealedFalseAlarmRate === null ? null : round1(revealedFalseAlarmRate * 100),
     blindSpots: Object.freeze(computeBlindSpots(cases, annotations, completedCases))
   });
 }
@@ -273,30 +337,35 @@ export function nextPracticeRecommendation(cases, annotations, completedCases = 
   const completed = new Set(Object.keys(completedCases || {}).filter((caseId) => completedCases[caseId]));
   if (weakest) {
     const type = errorTypeById(weakest.id);
+    const label = type ? type.shortName : weakest.id;
     const candidates = (cases || []).filter((caseData) => caseData.segments.some((segment) => segment.fault && segment.fault.type === weakest.id));
-    const unrevealed = candidates.filter((caseData) => !completed.has(caseData.id));
-    const fresh = unrevealed.find((caseData) => !attempted.has(caseData.id));
-    const withMiss = unrevealed.find((caseData) => caseData.segments.some((segment) => {
-      if (!segment.fault || segment.fault.type !== weakest.id) return false;
-      return !latestAnnotationsBySegment(annotations, caseData.id).has(segment.id);
-    }));
-    const chosen = fresh || withMiss || null;
-    if (chosen) {
+    // New practice for the weak type is an unopened case. A case that has been started is not
+    // inspected, because its answer key stays hidden until it is revealed.
+    const fresh = candidates.find((caseData) => !completed.has(caseData.id) && !attempted.has(caseData.id));
+    if (fresh) {
       return Object.freeze({
         kind: 'blind-spot',
         type: weakest.id,
-        label: type ? type.shortName : weakest.id,
-        caseId: chosen.id,
-        message: fresh
-          ? `${weakest.name} is the weakest measured category. Practice an unopened case that seeds it deliberately.`
-          : `${weakest.name} is the weakest measured category. Revisit an unfinished case that still has uncaught evidence.`
+        label,
+        caseId: fresh.id,
+        message: `${weakest.name} is the weakest measured category. Practice an unopened case that seeds it deliberately.`
+      });
+    }
+    const started = (cases || []).find((caseData) => attempted.has(caseData.id) && !completed.has(caseData.id));
+    if (started) {
+      return Object.freeze({
+        kind: 'review',
+        type: weakest.id,
+        label,
+        caseId: started.id,
+        message: `${weakest.name} is the weakest measured category so far. Finish a case you have started, because its evidence counts once its answers are revealed.`
       });
     }
     if (candidates.length) {
       return Object.freeze({
         kind: 'review',
         type: weakest.id,
-        label: type ? type.shortName : weakest.id,
+        label,
         caseId: candidates[0].id,
         message: `${weakest.name} is the weakest measured category, but every case seeding it has revealed answers. Review a prior case rather than counting it as new evidence.`
       });

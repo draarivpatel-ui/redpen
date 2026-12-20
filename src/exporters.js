@@ -1,4 +1,4 @@
-import { evaluatePortfolio, annotationOutcome } from './scoring.js';
+import { evaluatePortfolio, annotationOutcome, blindSpotCaughtLabel, unfinishedMarksLabel } from './scoring.js';
 import { errorTypeById } from './taxonomy.js';
 
 export function escapeCsvCell(value) {
@@ -10,6 +10,11 @@ export function escapeCsvCell(value) {
 
 function escapeMarkdownCell(value) {
   return String(value === null || value === undefined ? '' : value).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+}
+
+// A rate that needs the answer key of a case is null until a case is revealed.
+function markdownRate(value) {
+  return value === null ? 'not measured' : `${value}%`;
 }
 
 
@@ -106,15 +111,19 @@ export function buildCsvReport(cases, annotations, completedCases = {}) {
 export function buildJsonReport(cases, progress, generatedAt = '1970-01-01T00:00:00.000Z') {
   const completedCases = progress.completedCases || {};
   const portfolio = evaluatePortfolio(cases, progress.annotations || [], completedCases);
+  const isRevealed = (caseId) => Boolean(completedCases[caseId]);
   return JSON.stringify({
     schema: 'redpen-report/v1',
     generatedAt,
     privacy: 'All annotations and scoring evidence are local to the exporting browser.',
     summary: {
       attemptedCases: portfolio.attemptedCases,
+      revealedCases: portfolio.revealedCases,
+      unfinishedCases: portfolio.unfinishedCases,
       completedCases: Object.keys(completedCases).filter((caseId) => completedCases[caseId]).length,
       totalSeededFaults: portfolio.totalSeededFaults,
       caughtFaults: portfolio.caughtFaults,
+      unfinishedCaught: portfolio.unfinished.caught,
       missedFaults: portfolio.missedFaults,
       falsePositives: portfolio.falsePositives,
       wrongType: portfolio.wrongType,
@@ -127,17 +136,18 @@ export function buildJsonReport(cases, progress, generatedAt = '1970-01-01T00:00
       falseAlarmRate: portfolio.falseAlarmRate
     },
     blindSpots: portfolio.blindSpots,
+    unfinished: portfolio.unfinished,
     cases: portfolio.evaluations.map((evaluation) => ({
       caseId: evaluation.caseId,
       title: evaluation.title,
       overall: evaluation.overall,
       precision: evaluation.precision,
-      recall: evaluation.recall,
+      recall: isRevealed(evaluation.caseId) ? evaluation.recall : null,
       typeAccuracy: evaluation.typeAccuracy,
       correctionMean: evaluation.correctionMean,
       calibrationScore: evaluation.calibrationScore,
-      falseAlarmRate: evaluation.falseAlarmRate,
-      complete: Boolean(completedCases[evaluation.caseId]),
+      falseAlarmRate: isRevealed(evaluation.caseId) ? evaluation.falseAlarmRate : null,
+      complete: isRevealed(evaluation.caseId),
       completedAt: completedCases[evaluation.caseId] || null
     })),
     annotations: annotationRows(cases, progress.annotations || [])
@@ -158,18 +168,22 @@ export function buildMarkdownReport(cases, progress, generatedAt = '1970-01-01T0
   lines.push('| --- | ---: |');
   lines.push(`| Error-Catch Calibration | ${portfolio.overall}% |`);
   lines.push(`| Precision | ${portfolio.precision}% |`);
-  lines.push(`| Recall | ${portfolio.recall}% |`);
+  lines.push(`| Recall | ${markdownRate(portfolio.recall)} |`);
   lines.push(`| Error type accuracy | ${portfolio.typeAccuracy}% |`);
   lines.push(`| Correction rubric mean | ${portfolio.correctionMean}% |`);
   lines.push(`| Confidence calibration | ${portfolio.calibrationScore}% |`);
-  lines.push(`| False alarm rate | ${portfolio.falseAlarmRate}% |`);
+  lines.push(`| False alarm rate | ${markdownRate(portfolio.falseAlarmRate)} |`);
   lines.push('');
   lines.push('## Blind spots');
   lines.push('');
-  lines.push('| Error type | Caught | Seeded in attempted cases | Catch rate | Wrong type marks | False alarms |');
+  lines.push('| Error type | Caught | Seeded in revealed cases | Catch rate | Wrong type marks | False alarms |');
   lines.push('| --- | ---: | ---: | ---: | ---: | ---: |');
   for (const spot of portfolio.blindSpots) {
-    lines.push(`| ${escapeMarkdownCell(spot.name)} | ${spot.caught} | ${spot.seeded} | ${spot.catchPercent}% | ${spot.wrongType} | ${spot.falseFlags} |`);
+    lines.push(`| ${escapeMarkdownCell(spot.name)} | ${escapeMarkdownCell(blindSpotCaughtLabel(spot))} | ${spot.seeded} | ${markdownRate(spot.untested ? null : spot.catchPercent)} | ${spot.wrongType} | ${spot.falseFlags} |`);
+  }
+  if (portfolio.unfinishedCases > 0) {
+    lines.push('');
+    lines.push(unfinishedMarksLabel(portfolio.unfinished));
   }
   lines.push('');
   lines.push('## Case results');
@@ -180,7 +194,8 @@ export function buildMarkdownReport(cases, progress, generatedAt = '1970-01-01T0
     lines.push('| Case | Score | Precision | Recall | Type accuracy | Correction mean | Pass finished |');
     lines.push('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
     for (const evaluation of portfolio.evaluations) {
-      lines.push(`| ${escapeMarkdownCell(evaluation.title)} | ${evaluation.overall}% | ${evaluation.precision}% | ${evaluation.recall}% | ${evaluation.typeAccuracy}% | ${evaluation.correctionMean}% | ${completedCases[evaluation.caseId] ? 'yes' : 'no'} |`);
+      const revealed = Boolean(completedCases[evaluation.caseId]);
+      lines.push(`| ${escapeMarkdownCell(evaluation.title)} | ${evaluation.overall}% | ${evaluation.precision}% | ${markdownRate(revealed ? evaluation.recall : null)} | ${evaluation.typeAccuracy}% | ${evaluation.correctionMean}% | ${revealed ? 'yes' : 'no'} |`);
     }
   }
   lines.push('');
