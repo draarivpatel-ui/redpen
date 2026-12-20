@@ -1,0 +1,221 @@
+import { evaluatePortfolio, annotationOutcome } from './scoring.js';
+import { errorTypeById } from './taxonomy.js';
+
+export function escapeCsvCell(value) {
+  let text = value === null || value === undefined ? '' : String(value);
+  if (/^\s*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) text = `'${text}`;
+  if (/[",\n\r]/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
+  return text;
+}
+
+function escapeMarkdownCell(value) {
+  return String(value === null || value === undefined ? '' : value).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+}
+
+
+function fencedPlainText(value) {
+  const text = String(value === null || value === undefined ? '' : value);
+  const runs = Array.from(text.matchAll(/`+/g), (match) => match[0].length);
+  const fence = '`'.repeat(Math.max(3, ...runs.map((length) => length + 1)));
+  return [`${fence}text`, text, fence];
+}
+
+function annotationRows(cases, annotations) {
+  const rows = [];
+  for (const annotation of annotations || []) {
+    const caseData = (cases || []).find((item) => item.id === annotation.caseId);
+    if (!caseData) continue;
+    const outcome = annotationOutcome(caseData, annotation);
+    if (!outcome) continue;
+    rows.push({
+      caseId: caseData.id,
+      caseTitle: caseData.title,
+      subject: caseData.subject,
+      segmentId: annotation.segmentId,
+      segmentLabel: outcome.segment.label,
+      chosenType: annotation.type,
+      chosenTypeName: outcome.chosenTypeName,
+      expectedType: outcome.expectedType || 'clean',
+      expectedTypeName: outcome.expectedTypeName,
+      detection: outcome.detectionCorrect ? 'correct detection' : 'false alarm',
+      typeResult: outcome.detectionCorrect ? (outcome.typeCorrect ? 'correct type' : 'wrong type') : 'not applicable',
+      correctionScore: outcome.correction ? Math.round(outcome.correction.score * 100) : 0,
+      correction: annotation.correction,
+      confidence: annotation.confidence,
+      source: annotation.source,
+      at: annotation.at
+    });
+  }
+  return rows;
+}
+
+function completionRows(cases, completedCases) {
+  return (cases || [])
+    .filter((caseData) => completedCases && completedCases[caseData.id])
+    .map((caseData) => ({
+      caseId: caseData.id,
+      caseTitle: caseData.title,
+      subject: caseData.subject,
+      segmentId: '',
+      segmentLabel: 'case pass',
+      chosenTypeName: '',
+      expectedTypeName: '',
+      detection: 'pass finished',
+      typeResult: 'not applicable',
+      correctionScore: '',
+      correction: '',
+      confidence: '',
+      source: 'completion',
+      at: completedCases[caseData.id]
+    }));
+}
+
+export function buildCsvReport(cases, annotations, completedCases = {}) {
+  const header = [
+    'record_type', 'case_id', 'case_title', 'subject', 'segment_id', 'segment_label', 'chosen_type',
+    'expected_type', 'detection', 'type_result', 'correction_score', 'confidence',
+    'source', 'timestamp', 'correction'
+  ];
+  const lines = [header.map(escapeCsvCell).join(',')];
+  const rows = [
+    ...annotationRows(cases, annotations).map((row) => ['annotation', row]),
+    ...completionRows(cases, completedCases).map((row) => ['case-completion', row])
+  ];
+  for (const [recordType, row] of rows) {
+    lines.push([
+      recordType,
+      row.caseId,
+      row.caseTitle,
+      row.subject,
+      row.segmentId,
+      row.segmentLabel,
+      row.chosenTypeName,
+      row.expectedTypeName,
+      row.detection,
+      row.typeResult,
+      row.correctionScore,
+      row.confidence,
+      row.source,
+      row.at,
+      row.correction
+    ].map(escapeCsvCell).join(','));
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+export function buildJsonReport(cases, progress, generatedAt = '1970-01-01T00:00:00.000Z') {
+  const completedCases = progress.completedCases || {};
+  const portfolio = evaluatePortfolio(cases, progress.annotations || [], completedCases);
+  return JSON.stringify({
+    schema: 'redpen-report/v1',
+    generatedAt,
+    privacy: 'All annotations and scoring evidence are local to the exporting browser.',
+    summary: {
+      attemptedCases: portfolio.attemptedCases,
+      completedCases: Object.keys(completedCases).filter((caseId) => completedCases[caseId]).length,
+      totalSeededFaults: portfolio.totalSeededFaults,
+      caughtFaults: portfolio.caughtFaults,
+      missedFaults: portfolio.missedFaults,
+      falsePositives: portfolio.falsePositives,
+      wrongType: portfolio.wrongType,
+      overall: portfolio.overall,
+      precision: portfolio.precision,
+      recall: portfolio.recall,
+      typeAccuracy: portfolio.typeAccuracy,
+      correctionMean: portfolio.correctionMean,
+      calibrationScore: portfolio.calibrationScore,
+      falseAlarmRate: portfolio.falseAlarmRate
+    },
+    blindSpots: portfolio.blindSpots,
+    cases: portfolio.evaluations.map((evaluation) => ({
+      caseId: evaluation.caseId,
+      title: evaluation.title,
+      overall: evaluation.overall,
+      precision: evaluation.precision,
+      recall: evaluation.recall,
+      typeAccuracy: evaluation.typeAccuracy,
+      correctionMean: evaluation.correctionMean,
+      calibrationScore: evaluation.calibrationScore,
+      falseAlarmRate: evaluation.falseAlarmRate,
+      complete: Boolean(completedCases[evaluation.caseId]),
+      completedAt: completedCases[evaluation.caseId] || null
+    })),
+    annotations: annotationRows(cases, progress.annotations || [])
+  }, null, 2);
+}
+
+export function buildMarkdownReport(cases, progress, generatedAt = '1970-01-01T00:00:00.000Z') {
+  const completedCases = progress.completedCases || {};
+  const portfolio = evaluatePortfolio(cases, progress.annotations || [], completedCases);
+  const lines = [];
+  lines.push('# Redpen local grading report');
+  lines.push('');
+  lines.push(`Generated ${escapeMarkdownCell(generatedAt)}. This report is generated locally in the browser and is not transmitted.`);
+  lines.push('');
+  lines.push('## Calibration summary');
+  lines.push('');
+  lines.push('| Measure | Value |');
+  lines.push('| --- | ---: |');
+  lines.push(`| Error-Catch Calibration | ${portfolio.overall}% |`);
+  lines.push(`| Precision | ${portfolio.precision}% |`);
+  lines.push(`| Recall | ${portfolio.recall}% |`);
+  lines.push(`| Error type accuracy | ${portfolio.typeAccuracy}% |`);
+  lines.push(`| Correction rubric mean | ${portfolio.correctionMean}% |`);
+  lines.push(`| Confidence calibration | ${portfolio.calibrationScore}% |`);
+  lines.push(`| False alarm rate | ${portfolio.falseAlarmRate}% |`);
+  lines.push('');
+  lines.push('## Blind spots');
+  lines.push('');
+  lines.push('| Error type | Caught | Seeded in attempted cases | Catch rate | Wrong type marks | False alarms |');
+  lines.push('| --- | ---: | ---: | ---: | ---: | ---: |');
+  for (const spot of portfolio.blindSpots) {
+    lines.push(`| ${escapeMarkdownCell(spot.name)} | ${spot.caught} | ${spot.seeded} | ${spot.catchPercent}% | ${spot.wrongType} | ${spot.falseFlags} |`);
+  }
+  lines.push('');
+  lines.push('## Case results');
+  lines.push('');
+  if (!portfolio.evaluations.length) {
+    lines.push('No case evidence has been recorded yet.');
+  } else {
+    lines.push('| Case | Score | Precision | Recall | Type accuracy | Correction mean | Pass finished |');
+    lines.push('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
+    for (const evaluation of portfolio.evaluations) {
+      lines.push(`| ${escapeMarkdownCell(evaluation.title)} | ${evaluation.overall}% | ${evaluation.precision}% | ${evaluation.recall}% | ${evaluation.typeAccuracy}% | ${evaluation.correctionMean}% | ${completedCases[evaluation.caseId] ? 'yes' : 'no'} |`);
+    }
+  }
+  lines.push('');
+  lines.push('## Annotation detail');
+  lines.push('');
+  const rows = annotationRows(cases, progress.annotations || []);
+  if (!rows.length) {
+    lines.push('No annotations are stored.');
+  } else {
+    for (const row of rows) {
+      lines.push(`### ${escapeMarkdownCell(row.caseTitle)} ${escapeMarkdownCell(row.segmentLabel)}`);
+      lines.push('');
+      lines.push(`Detection ${row.detection}. Type result ${row.typeResult}. Correction rubric score ${row.correctionScore}%. Confidence ${row.confidence}%. Source ${row.source}.`);
+      lines.push('');
+      lines.push(...fencedPlainText(row.correction || 'No correction text was written.'));
+      lines.push('');
+    }
+  }
+  lines.push('## AI use note');
+  lines.push('');
+  lines.push('Redpen uses deterministic local rubrics at runtime. It does not send learner work to an AI service.');
+  lines.push('');
+  return lines.join('\n');
+}
+
+export function exportFileNames(dateStamp = 'session') {
+  const safe = String(dateStamp).replace(/[^a-z0-9-]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'session';
+  return Object.freeze({
+    csv: `redpen-report-${safe}.csv`,
+    json: `redpen-report-${safe}.json`,
+    markdown: `redpen-report-${safe}.md`
+  });
+}
+
+export function typeNameForExport(id) {
+  const type = errorTypeById(id);
+  return type ? type.shortName : 'Unknown type';
+}

@@ -1,0 +1,827 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const MIME_TYPES = new Map([
+  ['.html', 'text/html; charset=utf-8'],
+  ['.js', 'text/javascript; charset=utf-8'],
+  ['.mjs', 'text/javascript; charset=utf-8'],
+  ['.css', 'text/css; charset=utf-8'],
+  ['.json', 'application/json; charset=utf-8'],
+  ['.webmanifest', 'application/manifest+json'],
+  ['.png', 'image/png'],
+  ['.svg', 'image/svg+xml'],
+  ['.woff2', 'font/woff2']
+]);
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function withTimeout(promise, timeoutMs, label) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs} ms`)), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+function resolveStaticPath(root, requestPath) {
+  const rootResolved = path.resolve(root);
+  const cleanPath = requestPath === '/' ? '/index.html' : requestPath;
+  let decoded;
+  try {
+    decoded = decodeURIComponent(cleanPath);
+  } catch (_) {
+    return null;
+  }
+  const resolved = path.resolve(rootResolved, `.${decoded}`);
+  if (resolved !== rootResolved && !resolved.startsWith(`${rootResolved}${path.sep}`)) return null;
+  return resolved;
+}
+
+async function startStaticServer(root) {
+  const rootResolved = path.resolve(root);
+  const server = http.createServer(async (request, response) => {
+    try {
+      const url = new URL(request.url, 'http://127.0.0.1');
+      const filePath = resolveStaticPath(rootResolved, url.pathname);
+      if (!filePath) {
+        response.writeHead(403).end('forbidden');
+        return;
+      }
+      const stat = await fs.lstat(filePath).catch(() => null);
+      if (!stat || !stat.isFile() || stat.isSymbolicLink()) {
+        response.writeHead(404).end('not found');
+        return;
+      }
+      const data = await fs.readFile(filePath);
+      response.writeHead(200, {
+        'content-type': MIME_TYPES.get(path.extname(filePath).toLowerCase()) || 'application/octet-stream',
+        'cache-control': 'no-store'
+      });
+      response.end(data);
+    } catch (error) {
+      response.writeHead(500).end(String(error));
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return {
+    server,
+    url: `http://127.0.0.1:${server.address().port}/`,
+    close: () => new Promise((resolve) => server.close(resolve))
+  };
+}
+
+async function launchChrome(width, height) {
+  await fs.access(CHROME);
+  const profileDir = await fs.mkdtemp(path.join(os.tmpdir(), 'redpen-verify-chrome-'));
+  const args = [
+    '--headless=new',
+    '--mute-audio',
+    '--disable-gpu',
+    '--disable-extensions',
+    '--disable-background-networking',
+    '--disable-component-update',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-blink-features=AutomationControlled',
+    `--user-data-dir=${profileDir}`,
+    '--remote-debugging-port=0',
+    `--window-size=${width},${height}`,
+    'about:blank'
+  ];
+  const child = spawn(CHROME, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  child.stdout.resume();
+  let stderrText = '';
+  const endpoint = await withTimeout(new Promise((resolve, reject) => {
+    child.stderr.on('data', (chunk) => {
+      stderrText += chunk.toString();
+      const match = stderrText.match(/DevTools listening on (ws:\/\/\S+)/);
+      if (match) resolve(match[1]);
+    });
+    child.once('error', reject);
+    child.once('exit', (code, signal) => reject(new Error(`Chrome exited before DevTools was ready, code ${code}, signal ${signal}`)));
+  }), 10000, 'Chrome DevTools startup');
+  return { child, profileDir, endpoint };
+}
+
+async function createTarget(browserEndpoint, pageUrl) {
+  const parsed = new URL(browserEndpoint);
+  const endpoint = `http://${parsed.host}/json/new?${encodeURIComponent(pageUrl)}`;
+  let response = await fetch(endpoint, { method: 'PUT' });
+  if (!response.ok) response = await fetch(endpoint);
+  if (!response.ok) throw new Error(`Could not create Chrome target: HTTP ${response.status}`);
+  return response.json();
+}
+
+class CdpConnection {
+  constructor(webSocket) {
+    this.webSocket = webSocket;
+    this.nextId = 1;
+    this.pending = new Map();
+    this.listeners = new Map();
+    this.eventLog = [];
+    webSocket.addEventListener('message', (event) => this.handleMessage(event));
+    webSocket.addEventListener('close', () => {
+      for (const pending of this.pending.values()) pending.reject(new Error('CDP websocket closed'));
+      this.pending.clear();
+    });
+  }
+
+  static connect(webSocketUrl, timeoutMs = 10000) {
+    const webSocket = new WebSocket(webSocketUrl);
+    return withTimeout(new Promise((resolve, reject) => {
+      webSocket.addEventListener('open', () => resolve(new CdpConnection(webSocket)), { once: true });
+      webSocket.addEventListener('error', () => reject(new Error('CDP websocket connection failed')), { once: true });
+    }), timeoutMs, 'CDP websocket connection');
+  }
+
+  handleMessage(event) {
+    const message = JSON.parse(event.data);
+    if (message.id) {
+      const pending = this.pending.get(message.id);
+      if (!pending) return;
+      this.pending.delete(message.id);
+      if (message.error) pending.reject(new Error(`${pending.method}: ${message.error.message}`));
+      else pending.resolve(message.result || {});
+      return;
+    }
+    if (message.method) {
+      this.eventLog.push(message);
+      if (this.eventLog.length > 400) this.eventLog.shift();
+      for (const listener of this.listeners.get(message.method) || []) listener(message.params || {}, message);
+    }
+  }
+
+  send(method, params = {}) {
+    const id = this.nextId;
+    this.nextId += 1;
+    this.webSocket.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject, method });
+    });
+  }
+
+  on(method, listener) {
+    if (!this.listeners.has(method)) this.listeners.set(method, []);
+    this.listeners.get(method).push(listener);
+  }
+
+  close() {
+    this.webSocket.close();
+  }
+}
+
+function browserErrorFromEvent(method, params) {
+  if (method === 'Runtime.exceptionThrown') {
+    const details = params.exceptionDetails || {};
+    return details.text || details.exception?.description || 'uncaught exception';
+  }
+  if (method === 'Runtime.consoleAPICalled' && ['error', 'assert'].includes(params.type)) {
+    return (params.args || []).map((arg) => arg.value ?? arg.description ?? '').join(' ') || `console.${params.type}`;
+  }
+  if (method === 'Log.entryAdded' && params.entry?.level === 'error') {
+    return params.entry.text || 'browser log error';
+  }
+  return null;
+}
+
+async function evaluate(cdp, expression, awaitPromise = false) {
+  const response = await cdp.send('Runtime.evaluate', {
+    expression,
+    returnByValue: true,
+    awaitPromise
+  });
+  if (response.exceptionDetails) {
+    throw new Error(`page evaluation failed: ${response.exceptionDetails.text || response.exceptionDetails.exception?.description}`);
+  }
+  return response.result?.value;
+}
+
+async function waitFor(cdp, expression, label, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastValue = null;
+  while (Date.now() < deadline) {
+    lastValue = await evaluate(cdp, expression);
+    if (lastValue) return lastValue;
+    await delay(100);
+  }
+  throw new Error(`${label} did not become true. Last value was ${JSON.stringify(lastValue)}`);
+}
+
+async function stopChrome(child, profileDir) {
+  if (child && child.exitCode === null) {
+    child.kill('SIGTERM');
+    const exited = await Promise.race([
+      new Promise((resolve) => child.once('exit', () => resolve(true))),
+      delay(1500).then(() => false)
+    ]);
+    if (!exited && child.exitCode === null) child.kill('SIGKILL');
+  }
+  if (profileDir) {
+    await fs.rm(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
+  }
+}
+
+function tableFitProbeSource() {
+  return `(() => {
+    const wrap = document.querySelector('.table-wrap');
+    return wrap ? { clientWidth: wrap.clientWidth, scrollWidth: wrap.scrollWidth } : null;
+  })()`;
+}
+
+
+function overflowProbeSource() {
+  return `(() => {
+    const width = document.documentElement.clientWidth;
+    const bad = [];
+    for (const element of document.querySelectorAll('body *')) {
+      const rect = element.getBoundingClientRect();
+      if (!rect.width || !rect.height) continue;
+      if (rect.right <= width + 1 && rect.left >= -1) continue;
+      let clipped = false;
+      for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+        const overflow = getComputedStyle(parent).overflowX;
+        if (overflow === 'hidden' || overflow === 'auto' || overflow === 'scroll') {
+          clipped = true;
+          break;
+        }
+      }
+      if (!clipped) {
+        bad.push({
+          tag: element.tagName.toLowerCase(),
+          className: String(element.className).slice(0, 80),
+          left: Math.round(rect.left),
+          right: Math.round(rect.right)
+        });
+      }
+    }
+    return {
+      innerWidth: window.innerWidth,
+      clientWidth: width,
+      scrollWidth: document.documentElement.scrollWidth,
+      bodyScrollWidth: document.body.scrollWidth,
+      overflowElements: bad.slice(0, 12)
+    };
+  })()`;
+}
+
+
+function accessibilityProbeSource() {
+  return `(() => {
+    const issues = [];
+    for (const button of document.querySelectorAll('button')) {
+      const name = (button.textContent || button.getAttribute('aria-label') || '').trim();
+      if (!name) issues.push('button without an accessible name');
+    }
+    for (const image of document.querySelectorAll('img')) {
+      if (!image.hasAttribute('alt')) issues.push('image without an alt attribute');
+    }
+    for (const input of document.querySelectorAll('input, textarea')) {
+      if (input.type === 'hidden') continue;
+      const labelled = input.id && document.querySelector('label[for="' + input.id + '"]');
+      const wrapped = input.closest('label');
+      const aria = input.getAttribute('aria-label') || input.getAttribute('aria-labelledby');
+      if (!labelled && !wrapped && !aria) issues.push(input.tagName.toLowerCase() + ' ' + (input.id || input.name || input.type) + ' without a label');
+    }
+    const headings = Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6'));
+    let last = 0;
+    for (const heading of headings) {
+      const level = Number(heading.tagName.slice(1));
+      if (last && level > last + 1) issues.push('heading level jumps from h' + last + ' to h' + level);
+      last = level;
+    }
+    if (!document.querySelector('main')) issues.push('missing main landmark');
+    if (!document.querySelector('.skip-link')) issues.push('missing skip link');
+    if (!document.querySelector('[aria-live]')) issues.push('missing live region');
+    return Array.from(new Set(issues)).slice(0, 20);
+  })()`;
+}
+
+function contrastProbeSource() {
+  return `(() => {
+    const issues = [];
+    const seen = new Set();
+    function parseColor(value) {
+      if (!value || value === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
+      if (!value.startsWith('rgb')) return null;
+      const inside = value.slice(value.indexOf('(') + 1, value.lastIndexOf(')'));
+      const parts = inside.split(',').map((part) => Number.parseFloat(part.trim()));
+      if (parts.length < 3 || parts.slice(0, 3).some((part) => !Number.isFinite(part))) return null;
+      return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 && Number.isFinite(parts[3]) ? parts[3] : 1 };
+    }
+    function blendOver(foreground, background) {
+      const alpha = foreground.a + background.a * (1 - foreground.a);
+      if (!alpha) return { r: 255, g: 255, b: 255, a: 1 };
+      return {
+        r: (foreground.r * foreground.a + background.r * background.a * (1 - foreground.a)) / alpha,
+        g: (foreground.g * foreground.a + background.g * background.a * (1 - foreground.a)) / alpha,
+        b: (foreground.b * foreground.a + background.b * background.a * (1 - foreground.a)) / alpha,
+        a: alpha
+      };
+    }
+    function luminance(color) {
+      const convert = (value) => {
+        const channel = value / 255;
+        return channel <= 0.03928 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * convert(color.r) + 0.7152 * convert(color.g) + 0.0722 * convert(color.b);
+    }
+    function contrastRatio(foreground, background) {
+      const first = luminance(foreground);
+      const second = luminance(background);
+      const lighter = Math.max(first, second);
+      const darker = Math.min(first, second);
+      return (lighter + 0.05) / (darker + 0.05);
+    }
+    function effectiveBackground(element) {
+      const layers = [];
+      for (let current = element; current && current.nodeType === 1; current = current.parentElement) {
+        const color = parseColor(getComputedStyle(current).backgroundColor);
+        if (color && color.a > 0) layers.push(color);
+      }
+      let background = { r: 255, g: 255, b: 255, a: 1 };
+      for (let index = layers.length - 1; index >= 0; index -= 1) background = blendOver(layers[index], background);
+      return background;
+    }
+    function directText(element) {
+      if (element.tagName === 'BUTTON') return (element.textContent || '').trim();
+      return Array.from(element.childNodes).filter((node) => node.nodeType === 3).map((node) => node.textContent.trim()).join(' ');
+    }
+    for (const element of document.querySelectorAll('h1, h2, h3, p, span, small, button, label, legend, summary, th, td, strong, output, em')) {
+      const text = directText(element);
+      if (!text) continue;
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      if (style.display === 'none' || style.visibility === 'hidden' || rect.width < 1 || rect.height < 1) continue;
+      const foreground = parseColor(style.color);
+      if (!foreground) continue;
+      const background = effectiveBackground(element);
+      const solidForeground = blendOver(foreground, background);
+      const ratio = contrastRatio(solidForeground, background);
+      const fontSize = Number.parseFloat(style.fontSize);
+      const fontWeight = Number.parseInt(style.fontWeight, 10) || 400;
+      const largeText = fontSize >= 24 || (fontSize >= 18.66 && fontWeight >= 700);
+      const required = largeText ? 3 : 4.5;
+      const key = element.tagName + '|' + element.className + '|' + text.slice(0, 50);
+      if (ratio + 0.02 < required && !seen.has(key)) {
+        seen.add(key);
+        issues.push(element.tagName.toLowerCase() + ' "' + text.slice(0, 42) + '" contrast ' + ratio.toFixed(2) + ' below ' + required);
+      }
+      if (issues.length >= 12) break;
+    }
+    return issues;
+  })()`;
+}
+
+function targetSizeProbeSource() {
+  return `(() => {
+    const issues = [];
+    for (const element of document.querySelectorAll('button, input, textarea, summary, a[href]')) {
+      if (element.type === 'hidden' || element.type === 'range') continue;
+      const style = getComputedStyle(element);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const activation = element.closest('label') || element;
+      const rect = activation.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) continue;
+      if (rect.width < 24 || rect.height < 24) {
+        const name = (element.textContent || element.getAttribute('aria-label') || element.id || element.type || element.tagName).trim().slice(0, 42);
+        issues.push(element.tagName.toLowerCase() + ' "' + name + '" target ' + Math.round(rect.width) + 'x' + Math.round(rect.height));
+      }
+      if (issues.length >= 12) break;
+    }
+    return issues;
+  })()`;
+}
+
+async function prepareTarget(chrome, url, viewport, errors, label) {
+  const target = await createTarget(chrome.endpoint, 'about:blank');
+  const cdp = await CdpConnection.connect(target.webSocketDebuggerUrl, 10000);
+  for (const method of ['Runtime.exceptionThrown', 'Runtime.consoleAPICalled', 'Log.entryAdded']) {
+    cdp.on(method, (params) => {
+      const error = browserErrorFromEvent(method, params);
+      if (error) errors.push(`${label}: ${error}`);
+    });
+  }
+  await cdp.send('Runtime.enable');
+  await cdp.send('Page.enable');
+  await cdp.send('Log.enable');
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: viewport.width,
+    height: viewport.height,
+    deviceScaleFactor: viewport.deviceScaleFactor || 1,
+    mobile: Boolean(viewport.mobile)
+  });
+  if (viewport.mobile) await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await cdp.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+  });
+  return cdp;
+}
+
+async function navigateAndWait(cdp, url) {
+  await cdp.send('Page.navigate', { url });
+  await waitFor(cdp, 'document.readyState === "complete"', 'document complete', 12000);
+  await evaluate(cdp, 'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
+}
+
+async function installExportProbe(cdp) {
+  await evaluate(cdp, `(() => {
+    window.__redpenExportProbe = [];
+    if (!window.__redpenOriginalCreateObjectURL) {
+      window.__redpenOriginalCreateObjectURL = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => {
+        window.__redpenExportProbe.push(blob);
+        return window.__redpenOriginalCreateObjectURL(blob);
+      };
+    }
+    return true;
+  })()`);
+}
+
+async function verifyCoreFlow(cdp, label, options = {}) {
+  const failures = [];
+  const expect = (condition, message) => {
+    if (!condition) failures.push(`${label}: ${message}`);
+  };
+
+  const overflowNow = async (stage) => {
+    const overflow = await evaluate(cdp, overflowProbeSource());
+    expect(overflow.scrollWidth <= overflow.clientWidth + 1, `${stage} horizontal page overflow ${overflow.scrollWidth} wider than ${overflow.clientWidth}`);
+    expect(overflow.overflowElements.length === 0, `${stage} unclipped overflowing elements ${JSON.stringify(overflow.overflowElements)}`);
+  };
+
+  await waitFor(cdp, `document.querySelectorAll('#case-list .case-card').length === 9`, `${label} case list render`);
+  await waitFor(cdp, `document.querySelectorAll('#segments .segment-card').length >= 6`, `${label} segment render`);
+  await installExportProbe(cdp);
+
+  const initial = await evaluate(cdp, `(() => ({
+    title: document.title,
+    cases: document.querySelectorAll('#case-list .case-card').length,
+    segments: document.querySelectorAll('#segments .segment-card').length,
+    graderEmpty: document.querySelector('#grader-content .empty-state') !== null,
+    radar: document.querySelector('#radar-chart .radar-value') !== null,
+    theme: document.documentElement.dataset.theme
+  }))()`);
+  expect(initial.title === 'Redpen', `unexpected title ${initial.title}`);
+  expect(initial.cases === 9, `expected 9 cases, got ${initial.cases}`);
+  expect(initial.segments >= 6, `expected at least 6 segments, got ${initial.segments}`);
+  expect(initial.graderEmpty, 'grader empty state did not render');
+  expect(initial.radar, 'radar value polygon did not render');
+
+  await overflowNow('initial');
+  const initialA11y = await evaluate(cdp, accessibilityProbeSource());
+  expect(initialA11y.length === 0, `initial accessibility probe issues ${JSON.stringify(initialA11y)}`);
+  const initialContrast = await evaluate(cdp, contrastProbeSource());
+  expect(initialContrast.length === 0, `initial contrast probe issues ${JSON.stringify(initialContrast)}`);
+  const initialTargets = await evaluate(cdp, targetSizeProbeSource());
+  expect(initialTargets.length === 0, `initial target-size probe issues ${JSON.stringify(initialTargets)}`);
+  const segmentName = await evaluate(cdp, `(() => {
+    const button = document.querySelector('.segment-select');
+    return button ? { override: button.getAttribute('aria-label'), text: button.textContent } : null;
+  })()`);
+  expect(segmentName && !segmentName.override && segmentName.text.includes('coefficients are'), `segment button accessible text missing or overridden ${JSON.stringify(segmentName)}`);
+  const tableFit = await evaluate(cdp, tableFitProbeSource());
+  expect(tableFit && tableFit.scrollWidth <= tableFit.clientWidth + 1, `error type table horizontal clipping ${JSON.stringify(tableFit)}`);
+
+  await evaluate(cdp, `document.querySelector('[data-segment-id="quad-03"] .segment-select').click()`);
+  await waitFor(cdp, `document.querySelector('#grader-content form.grader-form') !== null`, `${label} grader form`);
+  const shortcutResult = await evaluate(cdp, `(() => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '¡', code: 'Digit1', altKey: true, bubbles: true, cancelable: true }));
+    const first = document.querySelector('input[name="error-type"][value="sign-algebra"]');
+    const afterPhysicalDigit = first.checked && document.activeElement === first;
+    const correction = document.querySelector('#correction-input');
+    correction.focus();
+    correction.dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', altKey: true, bubbles: true, cancelable: true }));
+    const second = document.querySelector('input[name="error-type"][value="unit-mismatch"]');
+    return {
+      afterPhysicalDigit,
+      editableSuppressed: first.checked && !second.checked && document.activeElement === correction
+    };
+  })()`);
+  expect(shortcutResult.afterPhysicalDigit, `layout-independent Alt digit shortcut failed ${JSON.stringify(shortcutResult)}`);
+  expect(shortcutResult.editableSuppressed, `Alt digit shortcut was not suppressed inside correction textarea ${JSON.stringify(shortcutResult)}`);
+  await evaluate(cdp, `(() => {
+    const input = document.querySelector('input[name="error-type"][value="sign-algebra"]');
+    input.checked = true;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    const correction = document.querySelector('#correction-input');
+    correction.value = 'The factorization is (x - 2)(x - 3). Expanding those factors checks that the signs reproduce x² - 5x + 6 rather than x² + 5x + 6.';
+    correction.dispatchEvent(new Event('input', { bubbles: true }));
+    const confidence = document.querySelector('#confidence-input');
+    confidence.value = '94';
+    confidence.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`);
+  await evaluate(cdp, `document.querySelector('#grader-content form.grader-form').requestSubmit()`);
+  await waitFor(cdp, `document.querySelector('.feedback-card') !== null`, `${label} annotation feedback`);
+  const feedback = await evaluate(cdp, `document.querySelector('.feedback-card')?.textContent || ''`);
+  expect(/Correct faulty step/.test(feedback), `correct annotation did not produce correct feedback: ${feedback.slice(0, 160)}`);
+  const storedCount = await evaluate(cdp, `(() => {
+    try {
+      const raw = localStorage.getItem('redpen.progress.v1');
+      return raw ? JSON.parse(raw).annotations.length : 0;
+    } catch (_) { return -1; }
+  })()`);
+  expect(storedCount === 1, `expected one stored annotation, got ${storedCount}`);
+  const lockedAfterFeedback = await evaluate(cdp, `(() => ({
+    locked: document.querySelector('#grader-content .locked-attempt') !== null,
+    form: document.querySelector('#grader-content form.grader-form') !== null,
+    text: document.querySelector('#grader-content')?.textContent || ''
+  }))()`);
+  expect(lockedAfterFeedback.locked && !lockedAfterFeedback.form, `submitted attempt did not lock after feedback ${JSON.stringify(lockedAfterFeedback)}`);
+  expect(/Scored attempt locked/.test(lockedAfterFeedback.text), 'locked-attempt explanation did not render');
+
+  const keyResult = await evaluate(cdp, `(() => {
+    const first = document.querySelector('[data-segment-id="quad-01"] .segment-select');
+    first.focus();
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    return document.activeElement?.dataset.segmentId || null;
+  })()`);
+  expect(keyResult === 'quad-02', `arrow key movement expected quad-02, got ${keyResult}`);
+
+  await evaluate(cdp, `document.querySelector('#finish-case').click()`);
+  await waitFor(cdp, `document.querySelectorAll('.missed-detail').length >= 1`, `${label} missed fault reveal`);
+  const scoreText = await evaluate(cdp, `document.querySelector('#score-overall')?.textContent || ''`);
+  expect(/^\d+(?:\.\d+)?%$/.test(scoreText), `overall score did not render as a percent: ${scoreText}`);
+
+  await evaluate(cdp, `document.querySelector('[data-segment-id="quad-04"] .segment-select').click()`);
+  await waitFor(cdp, `document.querySelector('#grader-content .locked-attempt') !== null`, `${label} revealed-case lock`);
+  const revealedLock = await evaluate(cdp, `(() => ({
+    form: document.querySelector('#grader-content form.grader-form') !== null,
+    text: document.querySelector('#grader-content')?.textContent || ''
+  }))()`);
+  expect(!revealedLock.form && /Case answers revealed/.test(revealedLock.text), `revealed case still accepted new marks ${JSON.stringify(revealedLock)}`);
+
+  await evaluate(cdp, `Array.from(document.querySelectorAll('.case-card')).find((button) => button.textContent.includes('Titration')).click()`);
+  await waitFor(cdp, `document.querySelector('#case-title').textContent.includes('Titration')`, `${label} zero-mark case selection`);
+  await evaluate(cdp, `document.querySelector('#finish-case').click()`);
+  await waitFor(cdp, `document.querySelectorAll('.case-result-card').length === 2`, `${label} zero-mark case evidence`);
+  const zeroCompletion = await evaluate(cdp, `(() => {
+    const raw = localStorage.getItem('redpen.progress.v1');
+    const progress = raw ? JSON.parse(raw) : {};
+    return {
+      completed: Object.keys(progress.completedCases || {}).sort(),
+      cards: document.querySelectorAll('.case-result-card').length,
+      recall: document.querySelector('#score-recall')?.textContent || ''
+    };
+  })()`);
+  expect(zeroCompletion.completed.length === 2, `expected two completed grading passes ${JSON.stringify(zeroCompletion)}`);
+  expect(zeroCompletion.cards === 2, `zero-mark completion missing from case results ${JSON.stringify(zeroCompletion)}`);
+  expect(zeroCompletion.recall === '16.7%', `zero-mark completion should lower pooled recall to 16.7%, got ${zeroCompletion.recall}`);
+
+  for (const id of ['export-json', 'export-csv', 'export-markdown']) {
+    await evaluate(cdp, `document.querySelector('#${id}').click()`);
+    await delay(120);
+  }
+  await waitFor(cdp, `window.__redpenExportProbe && window.__redpenExportProbe.length === 3`, `${label} export capture`);
+  const exportCheck = await evaluate(cdp, `(async () => {
+    const blobs = window.__redpenExportProbe;
+    const texts = await Promise.all(blobs.map((blob) => blob.text()));
+    return {
+      json: JSON.parse(texts[0]).schema,
+      report: JSON.parse(texts[0]),
+      csvHeader: texts[1].split('\\n')[0],
+      csvCompletionRows: texts[1].split('\\n').filter((line) => line.startsWith('case-completion,')).length,
+      markdownTitle: texts[2].split('\\n')[0]
+    };
+  })()`, true);
+  expect(exportCheck.json === 'redpen-report/v1', `JSON export schema mismatch ${exportCheck.json}`);
+  expect(exportCheck.report.summary.completedCases === 2 && exportCheck.report.cases.length === 2, `JSON export omitted completed evidence ${JSON.stringify(exportCheck.report.summary)}`);
+  expect(/^record_type,case_id/.test(exportCheck.csvHeader), `CSV export header mismatch ${exportCheck.csvHeader}`);
+  expect(exportCheck.csvCompletionRows === 2, `CSV export completion rows expected 2, got ${exportCheck.csvCompletionRows}`);
+  expect(exportCheck.markdownTitle === '# Redpen local grading report', `Markdown export title mismatch ${exportCheck.markdownTitle}`);
+
+  await evaluate(cdp, `document.querySelector('#theme-toggle').click()`);
+  const darkTheme = await evaluate(cdp, `document.documentElement.dataset.theme`);
+  expect(darkTheme === 'dark', `theme toggle did not enter dark mode, got ${darkTheme}`);
+  const darkContrast = await evaluate(cdp, contrastProbeSource());
+  expect(darkContrast.length === 0, `dark contrast probe issues ${JSON.stringify(darkContrast)}`);
+  await evaluate(cdp, `document.querySelector('#theme-toggle').click()`);
+  const lightTheme = await evaluate(cdp, `document.documentElement.dataset.theme`);
+  expect(lightTheme === 'light', `theme toggle did not return to light mode, got ${lightTheme}`);
+
+  if (options.demo !== false) {
+    await evaluate(cdp, `document.querySelector('#demo-button').click()`);
+    await waitFor(cdp, `(document.querySelector('#demo-note')?.textContent || '').includes('Guided demo complete')`, `${label} guided demo completion`, 12000);
+    const demoMetrics = await evaluate(cdp, `(() => ({
+      precision: document.querySelector('#score-precision')?.textContent,
+      recall: document.querySelector('#score-recall')?.textContent,
+      avoidance: document.querySelector('#score-false-alarm')?.textContent,
+      mode: document.querySelector('#evidence-mode')?.textContent || ''
+    }))()`);
+    expect(demoMetrics.precision === '75%', `guided demo precision expected 75%, got ${demoMetrics.precision}`);
+    expect(demoMetrics.recall === '100%', `guided demo recall expected 100%, got ${demoMetrics.recall}`);
+    expect(demoMetrics.avoidance === '75%', `guided demo false-alarm avoidance expected 75%, got ${demoMetrics.avoidance}`);
+    expect(/Judge demo evidence/.test(demoMetrics.mode), 'demo evidence mode label did not render');
+    await evaluate(cdp, `Array.from(document.querySelectorAll('.case-card')).find((button) => button.textContent.includes('Quadratic answer audit')).click()`);
+    await waitFor(cdp, `document.querySelector('#case-title').textContent.includes('Quadratic answer audit')`, 'demo cross-case selection');
+    const crossCaseReveal = await evaluate(cdp, `document.querySelectorAll('.missed-detail').length`);
+    expect(crossCaseReveal === 0, 'guided demo completion must not reveal an unrelated case');
+    await evaluate(cdp, `document.querySelector('#export-json').click()`);
+    await waitFor(cdp, `window.__redpenExportProbe && window.__redpenExportProbe.length === 4`, `${label} demo export capture`);
+    const demoExportCount = await evaluate(cdp, `(async () => {
+      const blob = window.__redpenExportProbe[3];
+      const report = JSON.parse(await blob.text());
+      return { annotations: report.annotations.length, completedCases: report.summary.completedCases };
+    })()`, true);
+    expect(demoExportCount.annotations === 4, `demo export expected 4 demo annotations, got ${JSON.stringify(demoExportCount)}`);
+    expect(demoExportCount.completedCases === 1, `demo export expected one isolated demo completion, got ${JSON.stringify(demoExportCount)}`);
+    await evaluate(cdp, `document.querySelector('#return-student').click()`);
+    await waitFor(cdp, `document.querySelector('#evidence-mode').textContent.includes('Student evidence')`, 'return to student evidence');
+    await evaluate(cdp, `Array.from(document.querySelectorAll('.case-card')).find((button) => button.textContent.includes('Horizontal launch')).click()`);
+    await waitFor(cdp, `document.querySelector('#case-title').textContent.includes('Horizontal launch')`, 'student physics case selection');
+    const leakedDemoReveal = await evaluate(cdp, `document.querySelectorAll('.missed-detail').length`);
+    expect(leakedDemoReveal === 0, 'guided demo reveal must not leak into student evidence');
+    await waitFor(cdp, `(document.querySelector('#evidence-mode')?.textContent || '').includes('Student evidence')`, `${label} return to student evidence`);
+  }
+
+  const finalA11y = await evaluate(cdp, accessibilityProbeSource());
+  expect(finalA11y.length === 0, `final accessibility probe issues ${JSON.stringify(finalA11y)}`);
+  const finalContrast = await evaluate(cdp, contrastProbeSource());
+  expect(finalContrast.length === 0, `final contrast probe issues ${JSON.stringify(finalContrast)}`);
+  const finalTargets = await evaluate(cdp, targetSizeProbeSource());
+  expect(finalTargets.length === 0, `final target-size probe issues ${JSON.stringify(finalTargets)}`);
+  await overflowNow('final');
+
+  return failures;
+}
+
+
+async function verifyOfflineReplay(cdp, url, label) {
+  const failures = [];
+  try {
+    await evaluate(cdp, `navigator.serviceWorker ? navigator.serviceWorker.ready.then(() => true) : false`, true);
+    const controlled = await evaluate(cdp, `Boolean(navigator.serviceWorker && navigator.serviceWorker.controller)`);
+    if (!controlled) {
+      await navigateAndWait(cdp, url);
+      await evaluate(cdp, `navigator.serviceWorker ? navigator.serviceWorker.ready.then(() => true) : false`, true);
+    }
+    const controllerNow = await evaluate(cdp, `Boolean(navigator.serviceWorker && navigator.serviceWorker.controller)`);
+    if (!controllerNow) {
+      failures.push(`${label}: service worker did not control the page before offline replay`);
+      return failures;
+    }
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', {
+      offline: true,
+      latency: 0,
+      downloadThroughput: -1,
+      uploadThroughput: -1
+    });
+    await navigateAndWait(cdp, url);
+    const offlineState = await evaluate(cdp, `(() => ({
+      cases: document.querySelectorAll('#case-list .case-card').length,
+      segments: document.querySelectorAll('#segments .segment-card').length,
+      title: document.querySelector('#case-title')?.textContent || '',
+      swText: document.querySelector('#sw-state')?.textContent || ''
+    }))()`);
+    if (offlineState.cases !== 9) failures.push(`${label}: offline replay rendered ${offlineState.cases} cases instead of 9`);
+    if (offlineState.segments < 6) failures.push(`${label}: offline replay rendered ${offlineState.segments} segments`);
+    if (!offlineState.title) failures.push(`${label}: offline replay did not render a case title`);
+    await cdp.send('Network.emulateNetworkConditions', {
+      offline: false,
+      latency: 0,
+      downloadThroughput: -1,
+      uploadThroughput: -1
+    });
+    await navigateAndWait(cdp, url);
+  } catch (error) {
+    failures.push(`${label}: offline replay failed: ${error instanceof Error ? error.message : String(error)}`);
+    await cdp.send('Network.emulateNetworkConditions', {
+      offline: false,
+      latency: 0,
+      downloadThroughput: -1,
+      uploadThroughput: -1
+    }).catch(() => {});
+  }
+  return failures;
+}
+
+
+async function verifyLayoutOnly(cdp, label) {
+  const failures = [];
+  await waitFor(cdp, `document.querySelectorAll('#case-list .case-card').length === 9`, `${label} case list render`);
+  await waitFor(cdp, `document.querySelectorAll('#segments .segment-card').length >= 6`, `${label} segment render`);
+  const overflow = await evaluate(cdp, overflowProbeSource());
+  if (overflow.scrollWidth > overflow.clientWidth + 1) failures.push(`${label}: horizontal page overflow ${overflow.scrollWidth} wider than ${overflow.clientWidth}`);
+  if (overflow.overflowElements.length) failures.push(`${label}: unclipped overflowing elements ${JSON.stringify(overflow.overflowElements)}`);
+  const tableFit = await evaluate(cdp, tableFitProbeSource());
+  if (!tableFit || tableFit.scrollWidth > tableFit.clientWidth + 1) failures.push(`${label}: error type table horizontal clipping ${JSON.stringify(tableFit)}`);
+  const a11y = await evaluate(cdp, accessibilityProbeSource());
+  if (a11y.length) failures.push(`${label}: accessibility probe issues ${JSON.stringify(a11y)}`);
+  return failures;
+}
+
+async function verifyViewport({ chrome, url, label, viewport, screenshotPath, demo }) {
+  const errors = [];
+  const cdp = await prepareTarget(chrome, url, viewport, errors, label);
+  try {
+    await navigateAndWait(cdp, url);
+    const hadStoredProgress = await evaluate(cdp, `(() => {
+      try { return localStorage.getItem('redpen.progress.v1') !== null; } catch (_) { return false; }
+    })()`);
+    if (hadStoredProgress) {
+      await evaluate(cdp, `localStorage.removeItem('redpen.progress.v1')`);
+      await navigateAndWait(cdp, url);
+    }
+    if (screenshotPath) {
+      await fs.mkdir(path.dirname(screenshotPath), { recursive: true });
+      const initialShot = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+      await fs.writeFile(screenshotPath.replace(/\.png$/, '-initial.png'), Buffer.from(initialShot.data, 'base64'));
+    }
+    const failures = await verifyCoreFlow(cdp, label, { demo });
+    errors.push(...failures);
+    if (url.startsWith('http') && demo) {
+      errors.push(...await verifyOfflineReplay(cdp, url, label));
+    }
+    if (screenshotPath) {
+      await fs.mkdir(path.dirname(screenshotPath), { recursive: true });
+      const screenshot = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+      await fs.writeFile(screenshotPath, Buffer.from(screenshot.data, 'base64'));
+    }
+  } catch (error) {
+    errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    cdp.close();
+  }
+  return errors;
+}
+
+async function main() {
+  const screenshotDir = path.join(ROOT, 'verification');
+  const server = await startStaticServer(ROOT);
+  const chrome = await launchChrome(1440, 1000);
+  const allErrors = [];
+  try {
+    const httpUrl = new URL('index.html', server.url).toString();
+    allErrors.push(...await verifyViewport({
+      chrome,
+      url: httpUrl,
+      label: 'desktop-http',
+      viewport: { width: 1440, height: 1000 },
+      screenshotPath: path.join(screenshotDir, 'desktop-http.png'),
+      demo: true
+    }));
+    for (const layoutCheck of [
+      { label: 'laptop-http', viewport: { width: 1366, height: 768 } },
+      { label: 'tablet-http', viewport: { width: 1024, height: 900 } },
+      { label: 'small-tablet-http', viewport: { width: 768, height: 900 } }
+    ]) {
+      const errors = [];
+      const cdp = await prepareTarget(chrome, httpUrl, layoutCheck.viewport, errors, layoutCheck.label);
+      try {
+        await navigateAndWait(cdp, httpUrl);
+        errors.push(...await verifyLayoutOnly(cdp, layoutCheck.label));
+      } catch (error) {
+        errors.push(`${layoutCheck.label}: ${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        cdp.close();
+      }
+      allErrors.push(...errors);
+    }
+    allErrors.push(...await verifyViewport({
+      chrome,
+      url: httpUrl,
+      label: 'mobile-http',
+      viewport: { width: 390, height: 844, deviceScaleFactor: 2, mobile: true },
+      screenshotPath: path.join(screenshotDir, 'mobile-http.png'),
+      demo: false
+    }));
+    const fileUrl = new URL(`file://${path.join(ROOT, 'index.html')}`).toString();
+    allErrors.push(...await verifyViewport({
+      chrome,
+      url: fileUrl,
+      label: 'desktop-file',
+      viewport: { width: 1440, height: 1000 },
+      screenshotPath: path.join(screenshotDir, 'desktop-file.png'),
+      demo: false
+    }));
+  } finally {
+    await stopChrome(chrome.child, chrome.profileDir);
+    await server.close();
+  }
+
+  const report = {
+    ok: allErrors.length === 0,
+    errors: allErrors,
+    checked: ['desktop-http', 'laptop-http', 'tablet-http', 'small-tablet-http', 'mobile-http', 'desktop-file'],
+    screenshots: ['verification/desktop-http.png', 'verification/mobile-http.png', 'verification/desktop-file.png']
+  };
+  console.log(JSON.stringify(report, null, 2));
+  if (!report.ok) process.exitCode = 1;
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});

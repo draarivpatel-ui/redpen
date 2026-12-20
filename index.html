@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Redpen</title>
+  <meta name="description" content="An offline grading studio where students catch, classify, and repair seeded errors in STEM and writing solutions.">
+  <meta name="theme-color" content="#b83226">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="icon" href="./assets/brand.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./assets/icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css?v=2026-12-20-13">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to grading workspace</a>
+  <a class="skip-link" href="#grader-heading">Skip to red pen</a>
+
+  <header class="app-header">
+    <div class="brand-block">
+      <img class="brand-mark" src="./assets/brand.svg" alt="" width="44" height="44">
+      <h1>Redpen</h1>
+    </div>
+    <nav class="header-actions" aria-label="Session actions">
+      <button class="button ghost-action" type="button" id="theme-toggle" aria-pressed="false">Dark theme</button>
+      <button class="button demo-action" type="button" id="demo-button">Run guided judge demo</button>
+      <div class="export-group" role="group" aria-label="Export local report">
+        <button class="button ghost-action" type="button" id="export-json">JSON</button>
+        <button class="button ghost-action" type="button" id="export-csv">CSV</button>
+        <button class="button ghost-action" type="button" id="export-markdown">Markdown</button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="app-layout">
+    <aside class="case-sidebar" aria-labelledby="cases-heading">
+      <section class="sidebar-panel">
+        <h2 id="cases-heading">Practice cases</h2>
+        <ul class="case-list" id="case-list"></ul>
+      </section>
+      <section class="sidebar-panel evidence-panel" aria-labelledby="evidence-heading">
+        <h2 id="evidence-heading">Local evidence</h2>
+        <p id="storage-state">Loading local evidence state.</p>
+        <p id="sw-state">Checking offline cache.</p>
+        <button class="button danger-action" type="button" id="reset-progress">Reset local evidence</button>
+      </section>
+    </aside>
+
+    <main class="workspace" id="main" tabindex="-1">
+      <section class="case-workspace" aria-labelledby="case-title">
+        <div class="case-head">
+          <div>
+            <h2 id="case-title" tabindex="-1">Loading case</h2>
+            <p class="case-meta" id="case-meta"></p>
+          </div>
+          <button class="button primary-action" type="button" id="finish-case">Finish and reveal case</button>
+        </div>
+        <p class="case-prompt" id="case-prompt"></p>
+        <details class="source-details" open>
+          <summary>Source packet</summary>
+          <div class="source-packet" id="source-packet"></div>
+        </details>
+        <div class="fault-distribution" id="fault-distribution" aria-label="Seeded error type distribution"></div>
+        <div class="demo-banner" id="demo-banner" hidden>
+          <strong>Guided judge demo</strong>
+          <p id="demo-note"></p>
+          <button class="button secondary-action" type="button" id="return-student">Return to my evidence</button>
+        </div>
+        <div class="segments" id="segments" role="list" aria-label="Solution steps for grading"></div>
+      </section>
+
+      <aside class="grader-panel" aria-labelledby="grader-heading">
+        <h2 id="grader-heading" tabindex="-1">Red pen</h2>
+        <div id="grader-content"></div>
+        <section class="feedback-panel" id="feedback-panel" aria-label="Annotation feedback"></section>
+      </aside>
+
+      <section class="progress-dashboard" aria-labelledby="calibration-heading">
+        <div class="dashboard-head">
+          <h2 id="calibration-heading">Error-Catch Calibration</h2>
+          <p id="evidence-mode">Student evidence stored locally in this browser.</p>
+        </div>
+        <div class="score-grid" aria-label="Calibration measures">
+          <article class="score-card total-score">
+            <span>Error-Catch Calibration</span>
+            <strong id="score-overall">0%</strong>
+          </article>
+          <article class="score-card">
+            <span>Precision</span>
+            <strong id="score-precision">0%</strong>
+          </article>
+          <article class="score-card">
+            <span>Recall</span>
+            <strong id="score-recall">0%</strong>
+          </article>
+          <article class="score-card">
+            <span>Type accuracy</span>
+            <strong id="score-type">0%</strong>
+          </article>
+          <article class="score-card">
+            <span>Correction rubric</span>
+            <strong id="score-correction">0%</strong>
+          </article>
+          <article class="score-card">
+            <span>Confidence calibration</span>
+            <strong id="score-calibration">0%</strong>
+          </article>
+          <article class="score-card">
+            <span>False-alarm avoidance</span>
+            <strong id="score-false-alarm">0%</strong>
+          </article>
+        </div>
+
+        <details class="score-method">
+          <summary>How the calibration score is built</summary>
+          <p>The deterministic score combines detection F1 at 35 percent, coverage-weighted error type accuracy at 20 percent, coverage-weighted correction quality at 20 percent, per-annotation confidence calibration at 15 percent, and false-alarm avoidance at 10 percent. Portfolio rates are pooled across annotated or finished cases with their natural denominators rather than averaged case by case. Coverage weighting means one careful catch cannot hide many missed faults. Confidence uses per-annotation squared error, so opposite confidence mistakes cannot cancel each other. An annotation locks when feedback is released, and a case locks when answers are revealed, keeping the report tied to unaided first attempts. Every component is shown separately above.</p>
+        </details>
+
+        <div class="analysis-grid">
+          <section class="radar-panel" aria-labelledby="radar-heading">
+            <h3 id="radar-heading">Blind-spot radar</h3>
+            <svg id="radar-chart" class="radar-chart" viewBox="0 0 320 248" role="img" aria-label="Blind-spot radar waiting for evidence"></svg>
+            <p class="radar-summary" id="radar-summary"></p>
+          </section>
+          <section class="type-panel" aria-labelledby="type-table-heading">
+            <h3 id="type-table-heading">Error type evidence</h3>
+            <div class="table-wrap">
+              <table role="table">
+                <thead>
+                  <tr role="row">
+                    <th scope="col" role="columnheader">Type</th>
+                    <th scope="col" role="columnheader">Caught</th>
+                    <th scope="col" role="columnheader">Catch rate</th>
+                    <th scope="col" role="columnheader">Wrong type</th>
+                    <th scope="col" role="columnheader">False flags</th>
+                  </tr>
+                </thead>
+                <tbody id="type-table-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <div class="lower-grid">
+          <section aria-labelledby="case-results-heading">
+            <h3 id="case-results-heading">Case results</h3>
+            <div class="case-results" id="case-results"></div>
+          </section>
+          <section aria-labelledby="recommendation-heading">
+            <h3 id="recommendation-heading">Next practice</h3>
+            <div class="recommendation" id="recommendation"></div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+
+  </div>
+
+  <footer class="app-footer">
+    <p>Redpen runs entirely in this browser. Practice evidence stays local unless the student chooses to export it.</p>
+  </footer>
+
+  <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
+  <noscript><p class="noscript-warning">Redpen needs JavaScript because the grading, scoring, offline evidence, and export logic run locally in the browser.</p></noscript>
+
+  <script src="./src/boot.js?v=2026-12-20-13"></script>
+</body>
+</html>

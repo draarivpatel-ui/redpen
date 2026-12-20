@@ -1,0 +1,87 @@
+# Redpen
+
+Redpen is an offline grading studio for students who are learning to audit AI-style answers instead of passively trusting them.
+
+The product reverses the normal tutor relationship. The student becomes the grader. Each practice case presents a realistic STEM or writing solution with seeded mistakes. The student selects the exact faulty step, classifies the error type, writes the correction, and receives deterministic feedback on detection, precision, recall, correction quality, confidence calibration, false alarms, and error-type blind spots.
+
+## What is inside
+
+- Nine short practice cases across algebra, physics, chemistry, calculus, statistics, writing, computer science, and geometry
+- Twenty seven seeded faults across five error types
+- Exact-step red pen annotations with confidence ratings and written corrections
+- First-attempt integrity locks after feedback, with revealed cases closed to new scored marks
+- Error types for sign or algebra mistakes, unit mismatches, logical leaps, citation hallucinations, and boundary errors
+- Deterministic correction rubrics with concept-level feedback
+- Error-Catch Calibration scoring pooled across annotated and finished cases, plus per-case result summaries
+- A blind-spot radar chart plus an accessible evidence table
+- A guided one-click judge demo that uses the real scoring engine
+- JSON, CSV, and Markdown reports generated locally
+- Dark and light themes
+- Keyboard-first interaction with skip links, visible focus, native controls, arrow movement through steps, and shortcuts for error types
+- Offline service-worker caching when served over HTTP or HTTPS
+- A classic-script fallback for direct `file://` opening where ES modules are blocked
+- Strict local Content Security Policy for scripts, with no inline executable bootstrap code
+- Zero runtime dependencies, zero external service calls, zero analytics, and no CDN assets
+
+## Run it
+
+Open `index.html` directly in a browser for the file-compatible version.
+
+For the full offline install behavior, serve the folder with any static server and open the local address. One simple option is:
+
+```sh
+python3 -m http.server 8734
+```
+
+Then open `http://127.0.0.1:8734/`.
+
+No install step is required. The repository has no runtime package dependencies.
+
+## Verify it
+
+```sh
+npm test
+npm run check
+npm run verify:browser
+```
+
+`npm test` runs the deterministic Node test suite. `npm run check` verifies that the file-protocol fallback is current, checks JavaScript syntax, validates local asset references, checks the service-worker inventory and cache-version consistency, inspects manifest and icon structure, scans for external runtime URLs, and enforces the no em dash or en dash writing rule for authored files. `npm run verify:browser` runs the self-contained headless Chrome verification across desktop HTTP, laptop HTTP, tablet HTTP, small-tablet HTTP, mobile HTTP, and direct file opening, including interaction, first-attempt locking, zero-mark completion evidence, export, theme, guided demo, keyboard movement and layout-independent shortcuts, accessibility structure, rendered contrast, overflow, console-error, and offline-replay checks.
+
+## Privacy and evidence model
+
+Annotations are stored only in the browser's local storage. Reports are generated as local downloads. Nothing is transmitted by the app. Resetting local evidence removes the annotations stored in that browser.
+
+The guided judge demo is deliberately separate from stored student evidence. It can be replayed without contaminating the learner's own calibration record.
+
+A scored annotation locks as soon as feedback is released. A finished case also closes to new scored annotations once missed answers are revealed. This makes the local report a first-attempt practice measure rather than an editable answer key. Because Redpen is a local prototype rather than a proctored assessment, a learner can still choose to reset local evidence and begin again honestly.
+
+## Accessibility notes
+
+The interface uses semantic landmarks, headings, buttons, radio inputs, labels, live-region feedback, skip links, visible focus indicators, and reduced-motion handling. Step cards can be moved through with arrow keys after focus enters the list. `Alt` plus the physical `1` through `5` digit keys selects an error type when the grading form is active, including on keyboard layouts where the key produces an alternate character. The shortcut is suppressed while editing the correction. `Control` plus `Enter` submits the correction from the textarea. Interactive elements are native HTML controls wherever possible.
+
+## Project structure
+
+```text
+index.html                 application shell
+styles.css                 responsive light and dark design system
+sw.js                      offline service worker
+manifest.webmanifest       install metadata
+src/cases.js               seeded practice case library
+src/taxonomy.js            shared error taxonomy
+src/correction.js          deterministic correction rubric scoring
+src/scoring.js             case and portfolio calibration scoring
+src/radar.js               radar geometry and blind-spot summaries
+src/storage.js             local evidence normalization and persistence
+src/exporters.js           JSON, CSV, and Markdown report generation
+src/demo.js                deterministic guided judge demo script
+src/boot.js                protocol-aware local bootstrap
+src/app.js                 browser interface and interaction logic
+src/file-fallback.js       generated classic-script bundle for file opening
+scripts/build-fallback.mjs fallback bundle builder
+scripts/check.mjs          static verification checks
+tests/                     deterministic Node test suite
+```
+
+## Content honesty
+
+The practice answers are synthetic teaching artifacts. They are designed to look plausible while containing known faults. Redpen does not claim classroom piloting, human usability study results, or institutional adoption. The correction feedback is deterministic rubric matching, not a live AI grading service.

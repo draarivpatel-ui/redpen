@@ -1,0 +1,1004 @@
+import { REDPEN_CASES, getCaseById, getFaultySegments, countFaultsByType } from './cases.js';
+import { ERROR_TYPES, errorTypeById } from './taxonomy.js';
+import { evaluateCaseAttempt, evaluatePortfolio, nextPracticeRecommendation, annotationOutcome, clampConfidence } from './scoring.js';
+import { radarPolygonPoints, radarRingPoints, radarAxisLines, radarPoint, blindSpotSummary } from './radar.js';
+import { loadProgressFromStorage, saveProgressToStorage, REDPEN_STORAGE_KEY } from './storage.js';
+import { buildCsvReport, buildJsonReport, buildMarkdownReport, exportFileNames } from './exporters.js';
+import { JUDGE_DEMO_SCRIPT, createDemoAnnotation } from './demo.js';
+
+const CASES = REDPEN_CASES;
+const STORE_KEY = REDPEN_STORAGE_KEY;
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const state = {
+  progress: null,
+  activeCaseId: CASES[0].id,
+  selectedSegmentId: null,
+  selectedType: null,
+  feedback: null,
+  caseRevealed: {},
+  viewMode: 'student',
+  demo: {
+    active: false,
+    annotations: [],
+    index: 0,
+    timer: null,
+    note: '',
+    complete: false,
+    completedAt: null,
+    revealedCases: {}
+  }
+};
+
+const dom = {};
+
+function byId(id) {
+  return document.getElementById(id);
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>'"]/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    "'": '&#39;',
+    '"': '&quot;'
+  }[character]));
+}
+
+function storageAvailable() {
+  try {
+    const key = '__redpen_probe__';
+    window.localStorage.setItem(key, '1');
+    window.localStorage.removeItem(key);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function safeLoadProgress() {
+  if (!storageAvailable()) return loadProgressFromStorage(failingMemoryStorage(), CASES, STORE_KEY);
+  return loadProgressFromStorage(window.localStorage, CASES, STORE_KEY);
+}
+
+function failingMemoryStorage() {
+  const data = new Map();
+  return {
+    getItem: (key) => data.get(key) || null,
+    setItem: (key, value) => data.set(key, String(value)),
+    removeItem: (key) => data.delete(key)
+  };
+}
+
+function updateStorageState() {
+  if (!storageAvailable()) {
+    dom.storageState.textContent = 'Local storage is unavailable in this browser context. This session still works, but evidence will not persist.';
+    return;
+  }
+  dom.storageState.textContent = `${state.progress.annotations.length} local annotations stored in this browser. No evidence is transmitted.`;
+}
+
+function persistProgress() {
+  if (!storageAvailable()) {
+    updateStorageState();
+    return;
+  }
+  state.progress.updatedAt = new Date().toISOString();
+  state.progress = saveProgressToStorage(window.localStorage, state.progress, STORE_KEY);
+  updateStorageState();
+}
+
+function activeAnnotations() {
+  return state.viewMode === 'demo' ? state.demo.annotations : state.progress.annotations;
+}
+
+function activeCompletedCases() {
+  return state.viewMode === 'student' ? state.progress.completedCases : {};
+}
+
+function activeCase() {
+  return getCaseById(state.activeCaseId) || CASES[0];
+}
+
+function caseIsRevealed(caseId) {
+  if (state.viewMode === 'demo') return Boolean(state.demo.revealedCases[caseId]);
+  return Boolean(state.caseRevealed[caseId] || state.progress.completedCases[caseId]);
+}
+
+function annotationForSegment(caseId, segmentId) {
+  const list = activeAnnotations();
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    if (list[index].caseId === caseId && list[index].segmentId === segmentId) return list[index];
+  }
+  return null;
+}
+
+function setText(element, value) {
+  element.textContent = value;
+}
+
+function clearChildren(element) {
+  while (element.firstChild) element.removeChild(element.firstChild);
+}
+
+function makeButton(className, text, onClick, attributes = {}) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.textContent = text;
+  for (const [key, value] of Object.entries(attributes)) button.setAttribute(key, value);
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function initialize() {
+  for (const id of [
+    'theme-toggle', 'demo-button', 'export-json', 'export-csv', 'export-markdown', 'reset-progress',
+    'case-list', 'storage-state', 'case-title', 'case-meta', 'case-prompt', 'source-packet', 'fault-distribution',
+    'segments', 'finish-case', 'grader-content', 'feedback-panel', 'demo-banner', 'demo-note', 'return-student',
+    'score-overall', 'score-precision', 'score-recall', 'score-type', 'score-correction', 'score-calibration',
+    'score-false-alarm', 'radar-chart', 'radar-summary', 'type-table-body', 'case-results', 'recommendation',
+    'evidence-mode', 'live-region', 'sw-state'
+  ]) {
+    dom[id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())] = byId(id);
+  }
+  state.progress = safeLoadProgress();
+  state.activeCaseId = state.progress.activeCaseId || CASES[0].id;
+  applyTheme(state.progress.theme || preferredTheme());
+  bindStaticControls();
+  renderAll();
+  registerServiceWorker();
+}
+
+function preferredTheme() {
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function applyTheme(theme) {
+  const value = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = value;
+  state.progress.theme = value;
+  dom.themeToggle.textContent = value === 'dark' ? 'Light theme' : 'Dark theme';
+  dom.themeToggle.setAttribute('aria-pressed', value === 'dark' ? 'true' : 'false');
+}
+
+function bindStaticControls() {
+  dom.themeToggle.addEventListener('click', () => {
+    applyTheme(state.progress.theme === 'dark' ? 'light' : 'dark');
+    persistProgress();
+  });
+  dom.demoButton.addEventListener('click', startJudgeDemo);
+  dom.returnStudent.addEventListener('click', returnToStudentEvidence);
+  dom.exportJson.addEventListener('click', () => downloadReport('json'));
+  dom.exportCsv.addEventListener('click', () => downloadReport('csv'));
+  dom.exportMarkdown.addEventListener('click', () => downloadReport('markdown'));
+  dom.resetProgress.addEventListener('click', resetStudentProgress);
+  dom.finishCase.addEventListener('click', finishActiveCase);
+  dom.segments.addEventListener('keydown', handleSegmentKeys);
+  for (const link of document.querySelectorAll('.skip-link')) {
+    link.addEventListener('click', (event) => {
+      const target = document.querySelector(link.getAttribute('href'));
+      if (!target) return;
+      event.preventDefault();
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    });
+  }
+}
+
+function renderAll() {
+  renderCaseList();
+  renderCase();
+  renderGraderPanel();
+  renderDashboard();
+  renderDemoBanner();
+}
+
+function renderCaseList() {
+  const scrollLeft = dom.caseList.scrollLeft;
+  clearChildren(dom.caseList);
+  const annotations = activeAnnotations();
+  for (const caseData of CASES) {
+    const count = annotations.filter((annotation) => annotation.caseId === caseData.id).length;
+    const finished = state.viewMode === 'student' && Boolean(state.progress.completedCases[caseData.id]);
+    const evaluation = count || finished ? evaluateCaseAttempt(caseData, annotations) : null;
+    const item = document.createElement('li');
+    const button = makeButton('case-card', '', () => selectCase(caseData.id), {
+      'aria-current': caseData.id === state.activeCaseId ? 'true' : 'false'
+    });
+    const title = document.createElement('strong');
+    title.textContent = caseData.title;
+    const meta = document.createElement('span');
+    meta.className = 'case-card-meta';
+    meta.textContent = `${caseData.subject} · ${caseData.difficulty} · ${caseData.estimatedMinutes} min`;
+    const status = document.createElement('span');
+    status.className = 'case-card-status';
+    if (evaluation) {
+      status.textContent = `${evaluation.correctDetections}/${evaluation.faultCount} faults caught · score ${evaluation.overall}%`;
+    } else {
+      status.textContent = 'No local evidence yet';
+    }
+    button.append(title, meta, status);
+    item.appendChild(button);
+    dom.caseList.appendChild(item);
+  }
+  dom.caseList.scrollLeft = scrollLeft;
+}
+
+function selectCase(caseId) {
+  state.activeCaseId = caseId;
+  state.selectedSegmentId = null;
+  state.selectedType = null;
+  state.feedback = null;
+  if (state.viewMode === 'student') {
+    state.progress.activeCaseId = caseId;
+    persistProgress();
+  }
+  renderAll();
+  dom.caseTitle.focus();
+}
+
+function renderCase() {
+  const caseData = activeCase();
+  setText(dom.caseTitle, caseData.title);
+  dom.caseTitle.setAttribute('tabindex', '-1');
+  setText(dom.caseMeta, `${caseData.subject} · ${caseData.difficulty} · about ${caseData.estimatedMinutes} minutes`);
+  setText(dom.casePrompt, caseData.prompt);
+  renderSourcePacket(caseData);
+  renderFaultDistribution(caseData);
+  renderSegments(caseData);
+  dom.finishCase.disabled = state.viewMode === 'demo' && state.demo.active;
+}
+
+function renderSourcePacket(caseData) {
+  clearChildren(dom.sourcePacket);
+  for (const line of caseData.sourcePacket) {
+    const paragraph = document.createElement('p');
+    paragraph.textContent = line;
+    dom.sourcePacket.appendChild(paragraph);
+  }
+}
+
+function renderFaultDistribution(caseData) {
+  const counts = countFaultsByType(caseData);
+  clearChildren(dom.faultDistribution);
+  const total = getFaultySegments(caseData).length;
+  const summary = document.createElement('span');
+  summary.className = 'distribution-total';
+  summary.textContent = `${total} seeded faults`;
+  dom.faultDistribution.appendChild(summary);
+  for (const type of ERROR_TYPES) {
+    if (!counts[type.id]) continue;
+    const chip = document.createElement('span');
+    chip.className = 'distribution-chip';
+    chip.style.setProperty('--type-color', type.color);
+    chip.textContent = `${type.shortName} ${counts[type.id]}`;
+    dom.faultDistribution.appendChild(chip);
+  }
+}
+
+function segmentStatus(caseData, segment) {
+  const annotation = annotationForSegment(caseData.id, segment.id);
+  const revealed = caseIsRevealed(caseData.id);
+  if (annotation) {
+    const outcome = annotationOutcome(caseData, annotation);
+    if (!outcome.detectionCorrect) return 'false-alarm';
+    return outcome.typeCorrect ? 'correct' : 'wrong-type';
+  }
+  if (revealed && segment.fault) return 'missed';
+  return 'unmarked';
+}
+
+function statusLabel(status) {
+  return {
+    correct: 'catch confirmed',
+    'wrong-type': 'type needs repair',
+    'false-alarm': 'false alarm',
+    missed: 'missed fault',
+    unmarked: 'ungraded'
+  }[status] || 'ungraded';
+}
+
+function renderSegments(caseData) {
+  clearChildren(dom.segments);
+  const latestEvaluation = evaluateCaseAttempt(caseData, activeAnnotations());
+  caseData.segments.forEach((segment, index) => {
+    const article = document.createElement('article');
+    article.setAttribute('role', 'listitem');
+    const status = segmentStatus(caseData, segment);
+    article.className = `segment-card segment-${status}${segment.id === state.selectedSegmentId ? ' selected' : ''}`;
+    article.dataset.segmentId = segment.id;
+
+    const head = document.createElement('div');
+    head.className = 'segment-head';
+    const label = document.createElement('span');
+    label.className = 'segment-label';
+    label.textContent = segment.label;
+    const kind = document.createElement('span');
+    kind.className = 'segment-kind';
+    kind.textContent = segment.kind;
+    const statusChip = document.createElement('span');
+    statusChip.className = `status-chip status-${status}`;
+    statusChip.textContent = statusLabel(status);
+    head.append(label, kind, statusChip);
+
+    const select = document.createElement('button');
+    select.type = 'button';
+    select.className = 'segment-select';
+    select.dataset.segmentId = segment.id;
+    select.setAttribute('aria-pressed', segment.id === state.selectedSegmentId ? 'true' : 'false');
+    const audibleLabel = document.createElement('span');
+    audibleLabel.className = 'visually-hidden';
+    audibleLabel.textContent = `${segment.label}. Select this step for grading.`;
+    const text = document.createElement('span');
+    text.className = 'segment-text';
+    text.textContent = segment.text;
+    select.append(audibleLabel, text);
+    select.addEventListener('click', () => selectSegment(segment.id));
+
+    const annotation = annotationForSegment(caseData.id, segment.id);
+    article.append(head, select);
+    if (annotation) {
+      const note = document.createElement('div');
+      note.className = 'annotation-note';
+      const type = errorTypeById(annotation.type);
+      const outcome = annotationOutcome(caseData, annotation);
+      const verdict = outcome.detectionCorrect
+        ? outcome.typeCorrect
+          ? 'Correct location and type.'
+          : `Correct location. Expected ${outcome.expectedTypeName}.`
+        : 'This step is clean, so the mark is a false alarm.';
+      note.innerHTML = `<strong>${escapeHtml(type ? type.shortName : 'Unknown type')}</strong><span>${escapeHtml(verdict)}</span><em>${escapeHtml(annotation.correction || 'No correction written')}</em>`;
+      article.appendChild(note);
+    }
+    if (caseIsRevealed(caseData.id) && segment.fault && !annotation) {
+      const missed = document.createElement('div');
+      missed.className = 'missed-detail';
+      missed.innerHTML = `<strong>Seeded ${escapeHtml(errorTypeById(segment.fault.type).shortName)}</strong><span>${escapeHtml(segment.fault.explanation)}</span><em>${escapeHtml(segment.fault.correction)}</em>`;
+      article.appendChild(missed);
+    }
+    if (index === 0 && latestEvaluation.markedCount === 0) {
+      const hint = document.createElement('p');
+      hint.className = 'first-run-hint';
+      hint.textContent = 'Read the answer as a skeptic. Select the exact step you would mark, choose the error type, write the correction, then submit the annotation.';
+      article.appendChild(hint);
+    }
+    dom.segments.appendChild(article);
+  });
+}
+
+function selectSegment(segmentId) {
+  state.selectedSegmentId = segmentId;
+  const existing = annotationForSegment(state.activeCaseId, segmentId);
+  state.selectedType = existing ? existing.type : null;
+  state.feedback = null;
+  renderSegments(activeCase());
+  renderGraderPanel();
+  const selected = dom.segments.querySelector(`[data-segment-id="${CSS.escape(segmentId)}"] .segment-select`);
+  if (selected) selected.focus();
+}
+
+function handleSegmentKeys(event) {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+  const buttons = Array.from(dom.segments.querySelectorAll('.segment-select'));
+  if (!buttons.length) return;
+  const current = buttons.indexOf(document.activeElement);
+  if (current === -1) return;
+  event.preventDefault();
+  let next = current;
+  if (event.key === 'ArrowDown') next = Math.min(buttons.length - 1, current + 1);
+  if (event.key === 'ArrowUp') next = Math.max(0, current - 1);
+  if (event.key === 'Home') next = 0;
+  if (event.key === 'End') next = buttons.length - 1;
+  buttons[next].focus();
+}
+
+function renderGraderPanel() {
+  clearChildren(dom.graderContent);
+  const caseData = activeCase();
+  const segment = caseData.segments.find((item) => item.id === state.selectedSegmentId);
+  const existingAnnotation = segment ? annotationForSegment(caseData.id, segment.id) : null;
+  if (!segment) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    empty.innerHTML = '<strong>No step selected</strong><p>Select a line in the answer. Your red pen always attaches to exact evidence, never to a vague impression.</p><p>Keyboard support includes Tab, Enter, arrow movement through steps, Alt plus 1 to 5 for error type, and Control plus Enter to submit.</p>';
+    dom.graderContent.appendChild(empty);
+    renderFeedback();
+    return;
+  }
+  if (state.viewMode === 'demo') {
+    renderDemoGrader(segment);
+    renderFeedback();
+    return;
+  }
+  if (existingAnnotation || caseIsRevealed(caseData.id)) {
+    renderLockedGrader(segment, existingAnnotation);
+    renderFeedback();
+    return;
+  }
+
+  const form = document.createElement('form');
+  form.className = 'grader-form';
+  form.noValidate = true;
+
+  const selected = document.createElement('blockquote');
+  selected.className = 'selected-evidence';
+  selected.textContent = segment.text;
+  form.appendChild(selected);
+
+  const typeField = document.createElement('fieldset');
+  typeField.className = 'type-field';
+  const legend = document.createElement('legend');
+  legend.textContent = 'Error type';
+  typeField.setAttribute('aria-describedby', 'type-description grader-error');
+  typeField.appendChild(legend);
+  ERROR_TYPES.forEach((type, index) => {
+    const choice = document.createElement('label');
+    choice.className = 'type-choice';
+    choice.style.setProperty('--type-color', type.color);
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = 'error-type';
+    input.value = type.id;
+    input.checked = state.selectedType === type.id;
+    input.addEventListener('change', () => {
+      state.selectedType = type.id;
+      renderTypeDescriptions(type.id);
+    });
+    const body = document.createElement('span');
+    body.innerHTML = `<strong>${escapeHtml(type.shortName)}</strong><small>Alt + ${index + 1}</small>`;
+    choice.append(input, body);
+    typeField.appendChild(choice);
+  });
+  form.appendChild(typeField);
+
+  const description = document.createElement('p');
+  description.className = 'type-description';
+  description.id = 'type-description';
+  form.appendChild(description);
+
+  const confidenceLabel = document.createElement('label');
+  confidenceLabel.className = 'confidence-label';
+  confidenceLabel.htmlFor = 'confidence-input';
+  confidenceLabel.textContent = 'Detection confidence';
+  const confidenceWrap = document.createElement('div');
+  confidenceWrap.className = 'confidence-wrap';
+  const confidence = document.createElement('input');
+  confidence.type = 'range';
+  confidence.min = '0';
+  confidence.max = '100';
+  confidence.step = '1';
+  confidence.value = '72';
+  confidence.id = 'confidence-input';
+  const confidenceOut = document.createElement('output');
+  confidenceOut.setAttribute('for', 'confidence-input');
+  confidenceOut.textContent = `${confidence.value}%`;
+  confidence.addEventListener('input', () => {
+    confidenceOut.textContent = `${confidence.value}%`;
+  });
+  confidenceWrap.append(confidence, confidenceOut);
+  form.append(confidenceLabel, confidenceWrap);
+
+  const correctionLabel = document.createElement('label');
+  correctionLabel.htmlFor = 'correction-input';
+  correctionLabel.textContent = 'Write the correction';
+  const correction = document.createElement('textarea');
+  correction.id = 'correction-input';
+  correction.rows = 6;
+  correction.maxLength = 4000;
+  correction.placeholder = 'State what the step should say and why the original fails.';
+  correction.setAttribute('aria-describedby', 'grader-error');
+  
+  correction.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  form.append(correctionLabel, correction);
+
+  const errorText = document.createElement('p');
+  errorText.className = 'form-error';
+  errorText.id = 'grader-error';
+  errorText.setAttribute('role', 'alert');
+  form.appendChild(errorText);
+
+  const actions = document.createElement('div');
+  actions.className = 'form-actions';
+  const submit = document.createElement('button');
+  submit.type = 'submit';
+  submit.className = 'button primary-action';
+  submit.textContent = 'Submit annotation';
+  const clear = makeButton('button secondary-action', 'Clear selection', () => {
+    state.selectedSegmentId = null;
+    state.selectedType = null;
+    state.feedback = null;
+    renderAll();
+  });
+  actions.append(submit, clear);
+  form.appendChild(actions);
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitGraderForm({ correction, confidence, errorText });
+  });
+
+  dom.graderContent.appendChild(form);
+  const selectedType = state.selectedType;
+  renderTypeDescriptions(selectedType);
+  renderFeedback();
+}
+
+function renderLockedGrader(segment, annotation) {
+  const panel = document.createElement('div');
+  panel.className = 'locked-attempt';
+  const selected = document.createElement('blockquote');
+  selected.className = 'selected-evidence';
+  selected.textContent = segment.text;
+  panel.appendChild(selected);
+  const title = document.createElement('strong');
+  const detail = document.createElement('p');
+  if (annotation) {
+    const type = errorTypeById(annotation.type);
+    title.textContent = 'Scored attempt locked';
+    detail.textContent = `${type ? type.shortName : 'Unknown type'} at ${annotation.confidence}% confidence. Feedback was released when this first attempt was submitted, so it remains the measured evidence.`;
+    panel.append(title, detail);
+    const correction = document.createElement('blockquote');
+    correction.className = 'locked-correction';
+    correction.textContent = annotation.correction;
+    panel.appendChild(correction);
+  } else {
+    title.textContent = 'Case answers revealed';
+    detail.textContent = 'New marks in this case would not measure unaided detection, so grading is locked here. Choose an unrevealed case for new scored practice.';
+    panel.append(title, detail);
+  }
+  dom.graderContent.appendChild(panel);
+}
+
+function renderTypeDescriptions(typeId) {
+  const description = byId('type-description');
+  if (!description) return;
+  const type = typeId ? errorTypeById(typeId) : null;
+  description.textContent = type ? `${type.description} ${type.studentCue}` : 'Choose the failure mode that best explains why this exact step is faulty.';
+}
+
+function renderDemoGrader(segment) {
+  const panel = document.createElement('div');
+  panel.className = 'demo-grader';
+  const action = JUDGE_DEMO_SCRIPT.actions.find((item) => item.segmentId === segment.id);
+  const annotation = annotationForSegment(activeCase().id, segment.id);
+  const title = document.createElement('strong');
+  title.textContent = state.demo.active ? 'Guided demo is grading this step' : 'Guided demo evidence';
+  const text = document.createElement('p');
+  text.textContent = segment.text;
+  panel.append(title, text);
+  if (action) {
+    const scriptLine = document.createElement('p');
+    scriptLine.textContent = action.note;
+    panel.appendChild(scriptLine);
+  }
+  if (annotation) {
+    const detail = document.createElement('p');
+    detail.className = 'demo-correction';
+    detail.textContent = annotation.correction;
+    panel.appendChild(detail);
+  }
+  const back = makeButton('button secondary-action', 'Return to my evidence', returnToStudentEvidence);
+  panel.appendChild(back);
+  dom.graderContent.appendChild(panel);
+}
+
+function submitGraderForm({ correction, confidence, errorText }) {
+  const caseData = activeCase();
+  const segment = caseData.segments.find((item) => item.id === state.selectedSegmentId);
+  const typeInput = dom.graderContent.querySelector('input[name="error-type"]:checked');
+  if (!segment) return;
+  if (annotationForSegment(caseData.id, segment.id) || caseIsRevealed(caseData.id)) {
+    errorText.textContent = 'This scored attempt is locked because feedback or case answers have already been revealed.';
+    return;
+  }
+  const typeInputs = Array.from(dom.graderContent.querySelectorAll('input[name="error-type"]'));
+  let firstInvalid = null;
+  if (!typeInput) {
+    errorText.textContent = 'Choose an error type before submitting.';
+    for (const input of typeInputs) input.setAttribute('aria-invalid', 'true');
+    firstInvalid = typeInputs[0] || null;
+  } else {
+    for (const input of typeInputs) input.removeAttribute('aria-invalid');
+  }
+  if (correction.value.trim().length < 12) {
+    errorText.textContent = typeInput
+      ? 'Write a correction of at least 12 characters so the repair is explicit.'
+      : 'Choose an error type and write a correction of at least 12 characters.';
+    correction.setAttribute('aria-invalid', 'true');
+    firstInvalid = firstInvalid || correction;
+  } else {
+    correction.removeAttribute('aria-invalid');
+  }
+  if (firstInvalid) {
+    firstInvalid.focus();
+    return;
+  }
+  const annotation = {
+    id: `${caseData.id}:${segment.id}:${new Date().toISOString()}`,
+    caseId: caseData.id,
+    segmentId: segment.id,
+    type: typeInput.value,
+    correction: correction.value.trim(),
+    confidence: clampConfidence(confidence.value),
+    at: new Date().toISOString(),
+    source: 'student'
+  };
+  state.progress.annotations = state.progress.annotations.filter((item) => !(item.caseId === caseData.id && item.segmentId === segment.id));
+  state.progress.annotations.push(annotation);
+  persistProgress();
+  state.feedback = { caseId: caseData.id, segmentId: segment.id };
+  state.selectedType = annotation.type;
+  announce('Annotation submitted. Feedback is available below the grading form.');
+  renderAll();
+  const feedbackCard = dom.feedbackPanel.querySelector('.feedback-card');
+  if (feedbackCard) {
+    feedbackCard.focus({ preventScroll: true });
+    feedbackCard.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+  }
+}
+
+function renderFeedback() {
+  clearChildren(dom.feedbackPanel);
+  if (!state.feedback) {
+    const quiet = document.createElement('p');
+    quiet.className = 'feedback-quiet';
+    quiet.textContent = 'Feedback appears here after an annotation.';
+    dom.feedbackPanel.appendChild(quiet);
+    return;
+  }
+  const caseData = getCaseById(state.feedback.caseId);
+  const annotation = annotationForSegment(state.feedback.caseId, state.feedback.segmentId);
+  const outcome = annotationOutcome(caseData, annotation);
+  if (!outcome) return;
+  const card = document.createElement('div');
+  card.className = `feedback-card ${outcome.detectionCorrect ? 'feedback-good' : 'feedback-warning'}`;
+  card.tabIndex = -1;
+  const title = document.createElement('strong');
+  title.textContent = outcome.detectionCorrect ? 'Correct faulty step' : 'False alarm';
+  const detail = document.createElement('p');
+  if (outcome.detectionCorrect) {
+    detail.textContent = outcome.typeCorrect
+      ? `The error type is also correct. Expected ${outcome.expectedTypeName}.`
+      : `The step is faulty, but the type is ${outcome.expectedTypeName}, not ${outcome.chosenTypeName}.`;
+  } else {
+    detail.textContent = 'This step is clean in the seeded answer. False alarms lower precision even when the skepticism is useful.';
+  }
+  card.append(title, detail);
+  if (outcome.correction) {
+    const score = document.createElement('p');
+    score.className = 'correction-score';
+    score.textContent = `Correction rubric ${Math.round(outcome.correction.score * 100)}%. ${outcome.correction.reason}`;
+    card.appendChild(score);
+    if (outcome.correction.missing.length) {
+      const missing = document.createElement('p');
+      missing.className = 'missing-concepts';
+      missing.textContent = `Missing rubric concepts include ${outcome.correction.missing.join(', ')}.`;
+      card.appendChild(missing);
+    }
+    const expert = document.createElement('details');
+    expert.className = 'expert-repair';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Compare with the reference repair';
+    const body = document.createElement('p');
+    body.textContent = outcome.segment.fault.correction;
+    expert.append(summary, body);
+    card.appendChild(expert);
+  }
+  dom.feedbackPanel.appendChild(card);
+}
+
+function finishActiveCase() {
+  const caseData = activeCase();
+  if (state.viewMode === 'demo') {
+    state.demo.revealedCases[caseData.id] = true;
+    state.demo.completedAt = new Date().toISOString();
+  } else {
+    state.caseRevealed[caseData.id] = true;
+    state.progress.completedCases[caseData.id] = new Date().toISOString();
+    persistProgress();
+  }
+  const evaluation = evaluateCaseAttempt(caseData, activeAnnotations());
+  state.feedback = null;
+  renderAll();
+  announce(`Case review complete. Score ${evaluation.overall} percent. ${evaluation.missedFaults} missed faults are now revealed.`);
+  dom.caseResults.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+}
+
+function renderDashboard() {
+  const annotations = activeAnnotations();
+  const portfolio = evaluatePortfolio(CASES, annotations, activeCompletedCases());
+  dom.evidenceMode.textContent = state.viewMode === 'demo'
+    ? 'Judge demo evidence. These annotations stay separate from your stored student evidence.'
+    : 'Student evidence stored locally in this browser.';
+  setText(dom.scoreOverall, `${portfolio.overall}%`);
+  setText(dom.scorePrecision, `${portfolio.precision}%`);
+  setText(dom.scoreRecall, `${portfolio.recall}%`);
+  setText(dom.scoreType, `${portfolio.typeAccuracy}%`);
+  setText(dom.scoreCorrection, `${portfolio.correctionMean}%`);
+  setText(dom.scoreCalibration, `${portfolio.calibrationScore}%`);
+  setText(dom.scoreFalseAlarm, `${Math.round((100 - portfolio.falseAlarmRate) * 10) / 10}%`);
+  renderRadar(portfolio.blindSpots);
+  renderTypeTable(portfolio.blindSpots);
+  renderCaseResults(portfolio);
+  renderRecommendation();
+  if (!state.demo.active && state.viewMode === 'student') updateStorageState();
+}
+
+function renderRadar(spots) {
+  const values = spots.map((spot) => spot.untested ? 0 : spot.catchRate);
+  const cx = 160;
+  const cy = 124;
+  const radius = 86;
+  const rings = [0.25, 0.5, 0.75, 1].map((fraction) => `<polygon class="radar-ring" points="${radarRingPoints(spots.length, cx, cy, radius * fraction)}"></polygon>`).join('');
+  const axes = radarAxisLines(spots.length, cx, cy, radius).map((line) => `<line class="radar-axis" x1="${line.x1}" y1="${line.y1}" x2="${line.x2}" y2="${line.y2}"></line>`).join('');
+  const polygon = radarPolygonPoints(values, cx, cy, radius);
+  const labels = spots.map((spot, index) => {
+    const point = radarPoint(cx, cy, radius + 24, index, spots.length);
+    const anchor = point.x < cx - 15 ? 'end' : point.x > cx + 15 ? 'start' : 'middle';
+    return `<text class="radar-label" x="${point.x}" y="${point.y}" text-anchor="${anchor}">${escapeHtml(spot.name)}</text>`;
+  }).join('');
+  const dots = spots.map((spot, index) => {
+    const value = values[index];
+    const point = radarPoint(cx, cy, radius * value, index, spots.length);
+    const status = spot.untested ? 'untested' : `${spot.catchPercent}%`;
+    const dotClass = spot.untested ? 'radar-dot radar-dot-untested' : 'radar-dot';
+    return `<circle class="${dotClass}" style="--type-color:${spot.color}" cx="${point.x}" cy="${point.y}" r="4"><title>${escapeHtml(spot.name)} ${escapeHtml(status)}</title></circle>`;
+  }).join('');
+  dom.radarChart.innerHTML = `${rings}${axes}<polygon class="radar-value" points="${polygon}"></polygon>${dots}${labels}`;
+  const baseSummary = blindSpotSummary(spots);
+  const summary = spots.some((spot) => spot.untested)
+    ? `${baseSummary} Hollow center points mark categories not yet tested.`
+    : baseSummary;
+  dom.radarChart.setAttribute('aria-label', summary);
+  setText(dom.radarSummary, summary);
+}
+
+function renderTypeTable(spots) {
+  clearChildren(dom.typeTableBody);
+  for (const spot of spots) {
+    const row = document.createElement('tr');
+    row.setAttribute('role', 'row');
+    const cells = [
+      ['Type', spot.name],
+      ['Caught', spot.untested ? 'untested' : `${spot.caught}/${spot.seeded}`],
+      ['Catch rate', spot.untested ? 'not measured' : `${spot.catchPercent}%${spot.blindSpot ? ', blind spot' : ''}`],
+      ['Wrong type', String(spot.wrongType)],
+      ['False flags', String(spot.falseFlags)]
+    ];
+    cells.forEach(([label, value], index) => {
+      const cell = document.createElement(index === 0 ? 'th' : 'td');
+      cell.textContent = value;
+      if (index === 0) {
+        cell.scope = 'row';
+        cell.setAttribute('role', 'rowheader');
+      } else {
+        cell.dataset.label = label;
+        cell.setAttribute('role', 'cell');
+      }
+      row.appendChild(cell);
+    });
+    row.className = spot.blindSpot ? 'blind-row' : '';
+    dom.typeTableBody.appendChild(row);
+  }
+}
+
+function renderCaseResults(portfolio) {
+  clearChildren(dom.caseResults);
+  if (!portfolio.evaluations.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty-state compact';
+    empty.textContent = 'No case evidence yet. Finish a grading pass or run the guided demo to see the scoring model.';
+    dom.caseResults.appendChild(empty);
+    return;
+  }
+  for (const evaluation of portfolio.evaluations) {
+    const card = document.createElement('article');
+    card.className = 'case-result-card';
+    const title = document.createElement('strong');
+    title.textContent = evaluation.title;
+    const detail = document.createElement('span');
+    detail.textContent = `${evaluation.correctDetections}/${evaluation.faultCount} caught · ${evaluation.falsePositives} false alarms · ${evaluation.wrongType} wrong type marks`;
+    const meter = document.createElement('div');
+    meter.className = 'result-meter';
+    meter.innerHTML = `<span style="width:${Math.max(2, evaluation.overall)}%"></span>`;
+    const score = document.createElement('b');
+    score.textContent = `${evaluation.overall}%`;
+    card.append(title, detail, meter, score);
+    dom.caseResults.appendChild(card);
+  }
+}
+
+function renderRecommendation() {
+  const recommendation = nextPracticeRecommendation(CASES, activeAnnotations(), activeCompletedCases());
+  clearChildren(dom.recommendation);
+  const text = document.createElement('p');
+  text.textContent = recommendation.message;
+  dom.recommendation.appendChild(text);
+  if (recommendation.caseId) {
+    dom.recommendation.appendChild(makeButton('button secondary-action', 'Open recommended case', () => selectCase(recommendation.caseId)));
+  }
+}
+
+function startJudgeDemo() {
+  stopDemoTimer();
+  state.viewMode = 'demo';
+  state.demo.active = true;
+  state.demo.complete = false;
+  state.demo.completedAt = null;
+  state.demo.revealedCases = {};
+  state.demo.annotations = [];
+  state.demo.index = 0;
+  state.demo.note = 'The guided demo is opening the physics case.';
+  state.activeCaseId = JUDGE_DEMO_SCRIPT.caseId;
+  state.selectedSegmentId = null;
+  state.selectedType = null;
+  state.feedback = null;
+  renderAll();
+  announce('Guided judge demo started.');
+  scheduleDemoStep();
+}
+
+function scheduleDemoStep() {
+  const delay = prefersReducedMotion() ? 120 : 1450;
+  state.demo.timer = window.setTimeout(runDemoStep, delay);
+}
+
+function runDemoStep() {
+  const action = JUDGE_DEMO_SCRIPT.actions[state.demo.index];
+  if (!action) {
+    state.demo.active = false;
+    state.demo.complete = true;
+    state.demo.revealedCases[JUDGE_DEMO_SCRIPT.caseId] = true;
+    state.demo.note = 'Guided demo complete. The scores below were computed by the same deterministic engine used for student work.';
+    state.feedback = null;
+    renderAll();
+    announce('Guided judge demo complete. Demo results are visible.');
+    return;
+  }
+  const annotation = createDemoAnnotation(action, state.demo.index);
+  state.demo.annotations = state.demo.annotations.filter((item) => !(item.caseId === annotation.caseId && item.segmentId === annotation.segmentId));
+  state.demo.annotations.push(annotation);
+  state.selectedSegmentId = annotation.segmentId;
+  state.selectedType = annotation.type;
+  state.feedback = { caseId: annotation.caseId, segmentId: annotation.segmentId };
+  state.demo.note = action.note;
+  state.demo.index += 1;
+  renderAll();
+  announce(action.note);
+  scheduleDemoStep();
+}
+
+function stopDemoTimer() {
+  if (state.demo.timer) window.clearTimeout(state.demo.timer);
+  state.demo.timer = null;
+}
+
+function returnToStudentEvidence() {
+  stopDemoTimer();
+  state.viewMode = 'student';
+  state.demo.active = false;
+  state.demo.note = '';
+  state.selectedSegmentId = null;
+  state.selectedType = null;
+  state.feedback = null;
+  state.activeCaseId = state.progress.activeCaseId || CASES[0].id;
+  renderAll();
+  announce('Returned to stored student evidence.');
+}
+
+function renderDemoBanner() {
+  const visible = state.viewMode === 'demo';
+  dom.demoBanner.hidden = !visible;
+  if (visible) {
+    setText(dom.demoNote, state.demo.note || JUDGE_DEMO_SCRIPT.description);
+  }
+}
+
+function resetStudentProgress() {
+  if (state.viewMode === 'demo') returnToStudentEvidence();
+  const ok = window.confirm('Reset all local Redpen annotations in this browser? This cannot be undone.');
+  if (!ok) return;
+  state.progress.annotations = [];
+  state.progress.completedCases = {};
+  state.caseRevealed = {};
+  state.selectedSegmentId = null;
+  state.selectedType = null;
+  state.feedback = null;
+  persistProgress();
+  renderAll();
+  announce('Local Redpen evidence reset.');
+}
+
+function downloadReport(kind) {
+  const progress = state.viewMode === 'demo'
+    ? {
+      ...state.progress,
+      annotations: state.demo.annotations,
+      completedCases: state.demo.complete ? { [JUDGE_DEMO_SCRIPT.caseId]: state.demo.completedAt || new Date().toISOString() } : {}
+    }
+    : state.progress;
+  const now = new Date();
+  const stamp = now.toISOString().slice(0, 10);
+  const names = exportFileNames(stamp);
+  let content = '';
+  let type = 'text/plain';
+  let filename = '';
+  if (kind === 'csv') {
+    content = buildCsvReport(CASES, progress.annotations, progress.completedCases || {});
+    type = 'text/csv;charset=utf-8';
+    filename = names.csv;
+  } else if (kind === 'json') {
+    content = buildJsonReport(CASES, progress, now.toISOString());
+    type = 'application/json;charset=utf-8';
+    filename = names.json;
+  } else {
+    content = buildMarkdownReport(CASES, progress, now.toISOString());
+    type = 'text/markdown;charset=utf-8';
+    filename = names.markdown;
+  }
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  announce(`${filename} downloaded.`);
+}
+
+function announce(message) {
+  dom.liveRegion.textContent = '';
+  window.setTimeout(() => {
+    dom.liveRegion.textContent = message;
+  }, 20);
+}
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator) || !/^https?:$/.test(window.location.protocol)) {
+    dom.swState.textContent = window.location.protocol === 'file:'
+      ? 'Opened from a file. The app runs through its local fallback; offline install activates when served over HTTP.'
+      : 'Service worker unavailable in this browser.';
+    return;
+  }
+  navigator.serviceWorker.register('./sw.js').then((registration) => {
+    dom.swState.textContent = registration.active
+      ? 'Offline cache active for this static copy.'
+      : 'Offline cache installing for this static copy.';
+  }).catch(() => {
+    dom.swState.textContent = 'Offline cache could not install in this browser context.';
+  });
+}
+
+document.addEventListener('keydown', (event) => {
+  if (!event.altKey || event.ctrlKey || event.metaKey) return;
+  const editable = event.target && event.target.closest
+    ? event.target.closest('textarea, select, input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], [contenteditable="true"]')
+    : null;
+  if (editable) return;
+  const digit = /^(?:Digit|Numpad)([1-5])$/.exec(event.code || '');
+  if (!digit) return;
+  const index = Number(digit[1]) - 1;
+  if (index >= ERROR_TYPES.length) return;
+  const input = dom.graderContent.querySelectorAll('input[name="error-type"]')[index];
+  if (input) {
+    event.preventDefault();
+    input.checked = true;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.focus();
+  }
+});
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initialize, { once: true });
+} else {
+  initialize();
+}

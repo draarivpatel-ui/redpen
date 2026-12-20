@@ -1,0 +1,257 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createEmptyProgress,
+  normalizeAnnotationRecord,
+  normalizeProgressRecord,
+  serializeProgressRecord,
+  parseProgressRecord,
+  saveProgressToStorage,
+  loadProgressFromStorage,
+  createMemoryStorage,
+  REDPEN_STORAGE_KEY,
+  REDPEN_PROGRESS_SCHEMA
+} from '../src/storage.js';
+import {
+  escapeCsvCell,
+  buildCsvReport,
+  buildJsonReport,
+  buildMarkdownReport,
+  exportFileNames,
+  typeNameForExport
+} from '../src/exporters.js';
+import { REDPEN_CASES } from '../src/cases.js';
+
+function validAnnotation(overrides = {}) {
+  return {
+    id: 'test-annotation',
+    caseId: 'algebra-quadratic-audit',
+    segmentId: 'quad-03',
+    type: 'sign-algebra',
+    correction: 'The factorization needs corrected factors x - 2 and x - 3, and expanding them checks the repair.',
+    confidence: 87,
+    at: '2026-01-01T12:00:00.000Z',
+    source: 'student',
+    ...overrides
+  };
+}
+
+test('createEmptyProgress uses the versioned local schema', () => {
+  const progress = createEmptyProgress();
+  assert.equal(progress.schema, REDPEN_PROGRESS_SCHEMA);
+  assert.equal(progress.version, 1);
+  assert.deepEqual(progress.annotations, []);
+  assert.deepEqual(progress.completedCases, {});
+});
+
+test('normalizeAnnotationRecord accepts a valid annotation and freezes it', () => {
+  const normalized = normalizeAnnotationRecord(validAnnotation(), REDPEN_CASES);
+  assert.equal(normalized.caseId, 'algebra-quadratic-audit');
+  assert.equal(normalized.confidence, 87);
+  assert.equal(Object.isFrozen(normalized), true);
+});
+
+test('normalizeAnnotationRecord rejects invalid type, case, and segment references when cases are supplied', () => {
+  assert.equal(normalizeAnnotationRecord(validAnnotation({ type: 'bad' }), REDPEN_CASES), null);
+  assert.equal(normalizeAnnotationRecord(validAnnotation({ caseId: 'bad' }), REDPEN_CASES), null);
+  assert.equal(normalizeAnnotationRecord(validAnnotation({ segmentId: 'bad' }), REDPEN_CASES), null);
+});
+
+test('normalizeAnnotationRecord clamps confidence and truncates overlong correction text', () => {
+  const normalized = normalizeAnnotationRecord(validAnnotation({ confidence: 240, correction: 'x'.repeat(4100) }));
+  assert.equal(normalized.confidence, 100);
+  assert.equal(normalized.correction.length, 4000);
+});
+
+test('normalizeAnnotationRecord repairs missing timestamps and sources deterministically', () => {
+  const normalized = normalizeAnnotationRecord(validAnnotation({ at: 'not a date', source: 'other' }));
+  assert.equal(normalized.at, '1970-01-01T00:00:00.000Z');
+  assert.equal(normalized.source, 'student');
+});
+
+test('normalizeProgressRecord deduplicates annotations by case and segment with the last record winning', () => {
+  const first = validAnnotation({ id: 'first', confidence: 20 });
+  const second = validAnnotation({ id: 'second', confidence: 90 });
+  const progress = normalizeProgressRecord({ annotations: [first, second] }, REDPEN_CASES);
+  assert.equal(progress.annotations.length, 1);
+  assert.equal(progress.annotations[0].id, 'second');
+});
+
+test('normalizeProgressRecord preserves valid theme, active case, completion, and demo count fields', () => {
+  const progress = normalizeProgressRecord({
+    theme: 'dark',
+    activeCaseId: 'physics-projectile-audit',
+    annotations: [],
+    completedCases: { 'physics-projectile-audit': '2026-01-02T00:00:00Z', bad: '2026-01-02T00:00:00Z' },
+    demoRuns: 2.8
+  }, REDPEN_CASES);
+  assert.equal(progress.theme, 'dark');
+  assert.equal(progress.activeCaseId, 'physics-projectile-audit');
+  assert.equal(progress.completedCases['physics-projectile-audit'], '2026-01-02T00:00:00.000Z');
+  assert.equal(progress.completedCases.bad, undefined);
+  assert.equal(progress.demoRuns, 2);
+});
+
+test('parseProgressRecord returns an empty record for corrupted JSON', () => {
+  const progress = parseProgressRecord('{not json', REDPEN_CASES);
+  assert.equal(progress.schema, REDPEN_PROGRESS_SCHEMA);
+  assert.deepEqual(progress.annotations, []);
+});
+
+test('progress serializes and parses through a deterministic round trip', () => {
+  const input = normalizeProgressRecord({
+    theme: 'dark',
+    activeCaseId: 'algebra-quadratic-audit',
+    annotations: [validAnnotation()]
+  }, REDPEN_CASES);
+  const output = parseProgressRecord(serializeProgressRecord(input), REDPEN_CASES);
+  assert.deepEqual(output, input);
+});
+
+test('save and load use the requested storage key', () => {
+  const storage = createMemoryStorage();
+  const progress = normalizeProgressRecord({ annotations: [validAnnotation()] }, REDPEN_CASES);
+  saveProgressToStorage(storage, progress, 'custom-key');
+  assert.ok(storage.getItem('custom-key'));
+  assert.equal(loadProgressFromStorage(storage, REDPEN_CASES, 'custom-key').annotations.length, 1);
+});
+
+test('loadProgressFromStorage returns empty progress when storage throws', () => {
+  const hostile = {
+    getItem() { throw new Error('denied'); },
+    setItem() { throw new Error('denied'); }
+  };
+  const progress = loadProgressFromStorage(hostile, REDPEN_CASES, REDPEN_STORAGE_KEY);
+  assert.equal(progress.schema, REDPEN_PROGRESS_SCHEMA);
+});
+
+test('memory storage supports set, get, remove, clear, and dump operations', () => {
+  const storage = createMemoryStorage({ a: '1' });
+  assert.equal(storage.getItem('a'), '1');
+  storage.setItem('b', 2);
+  assert.equal(storage.getItem('b'), '2');
+  storage.removeItem('a');
+  assert.equal(storage.getItem('a'), null);
+  assert.deepEqual(storage.dump(), { b: '2' });
+  storage.clear();
+  assert.deepEqual(storage.dump(), {});
+});
+
+test('escapeCsvCell prefixes spreadsheet formula-leading text', () => {
+  assert.equal(escapeCsvCell('=cmd'), "'=cmd");
+  assert.equal(escapeCsvCell('=SUM(1,2)'), '"\'=SUM(1,2)"');
+  assert.equal(escapeCsvCell('+cmd'), "'+cmd");
+  assert.equal(escapeCsvCell('-10'), "'-10");
+  assert.equal(escapeCsvCell('@mention'), "'@mention");
+  assert.equal(escapeCsvCell('\t=cmd'), "'\t=cmd");
+});
+
+test('escapeCsvCell quotes commas, quotes, and line breaks according to CSV rules', () => {
+  assert.equal(escapeCsvCell('a,b'), '"a,b"');
+  assert.equal(escapeCsvCell('say "hi"'), '"say ""hi"""');
+  assert.equal(escapeCsvCell('one\ntwo'), '"one\ntwo"');
+});
+
+test('CSV export contains the promised header and annotation detail rows', () => {
+  const csv = buildCsvReport(REDPEN_CASES, [validAnnotation()]);
+  const lines = csv.trimEnd().split('\n');
+  assert.equal(lines[0], 'record_type,case_id,case_title,subject,segment_id,segment_label,chosen_type,expected_type,detection,type_result,correction_score,confidence,source,timestamp,correction');
+  assert.equal(lines.length, 2);
+  assert.match(lines[1], /algebra-quadratic-audit/);
+  assert.match(lines[1], /correct detection/);
+});
+
+test('CSV export represents a completed zero-mark grading pass as case evidence', () => {
+  const csv = buildCsvReport(REDPEN_CASES, [], { 'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z' });
+  const lines = csv.trimEnd().split('\n');
+  assert.equal(lines.length, 2);
+  assert.match(lines[1], /^case-completion,algebra-quadratic-audit/);
+  assert.match(lines[1], /pass finished/);
+});
+
+test('CSV export marks a clean-segment annotation as a false alarm', () => {
+  const csv = buildCsvReport(REDPEN_CASES, [validAnnotation({ segmentId: 'quad-02' })]);
+  assert.match(csv, /false alarm/);
+  assert.match(csv, /not applicable/);
+});
+
+test('CSV export protects correction text that starts with a spreadsheet formula', () => {
+  const csv = buildCsvReport(REDPEN_CASES, [validAnnotation({ correction: '=HYPERLINK("bad")' })]);
+  assert.match(csv, /'=HYPERLINK\(""bad""\)/);
+});
+
+test('JSON export parses back into the versioned report schema with summary counts', () => {
+  const progress = normalizeProgressRecord({ annotations: [validAnnotation()] }, REDPEN_CASES);
+  const report = JSON.parse(buildJsonReport(REDPEN_CASES, progress, '2026-01-03T00:00:00.000Z'));
+  assert.equal(report.schema, 'redpen-report/v1');
+  assert.equal(report.generatedAt, '2026-01-03T00:00:00.000Z');
+  assert.equal(report.summary.attemptedCases, 1);
+  assert.equal(report.annotations.length, 1);
+  assert.equal(report.annotations[0].caseId, 'algebra-quadratic-audit');
+});
+
+test('JSON export includes completed zero-mark cases in case evidence', () => {
+  const progress = normalizeProgressRecord({
+    annotations: [],
+    completedCases: { 'algebra-quadratic-audit': '2026-01-02T00:00:00Z' }
+  }, REDPEN_CASES);
+  const report = JSON.parse(buildJsonReport(REDPEN_CASES, progress));
+  assert.equal(report.summary.attemptedCases, 1);
+  assert.equal(report.summary.completedCases, 1);
+  assert.equal(report.cases.length, 1);
+  assert.equal(report.cases[0].caseId, 'algebra-quadratic-audit');
+  assert.equal(report.cases[0].complete, true);
+  assert.equal(report.cases[0].recall, 0);
+});
+
+test('JSON export includes blind spots for all five error types', () => {
+  const progress = normalizeProgressRecord({ annotations: [validAnnotation()] }, REDPEN_CASES);
+  const report = JSON.parse(buildJsonReport(REDPEN_CASES, progress));
+  assert.equal(report.blindSpots.length, 5);
+});
+
+test('Markdown export includes calibration, blind spot, case, annotation, and AI use sections', () => {
+  const progress = normalizeProgressRecord({ annotations: [validAnnotation()] }, REDPEN_CASES);
+  const markdown = buildMarkdownReport(REDPEN_CASES, progress, '2026-01-03T00:00:00.000Z');
+  for (const phrase of ['# Redpen local grading report', '## Calibration summary', '## Blind spots', '## Case results', '## Annotation detail', '## AI use note']) {
+    assert.ok(markdown.includes(phrase), phrase);
+  }
+});
+
+test('Markdown export marks a completed zero-mark pass as finished case evidence', () => {
+  const progress = normalizeProgressRecord({
+    annotations: [],
+    completedCases: { 'algebra-quadratic-audit': '2026-01-02T00:00:00Z' }
+  }, REDPEN_CASES);
+  const markdown = buildMarkdownReport(REDPEN_CASES, progress);
+  assert.match(markdown, /Quadratic answer audit/);
+  assert.match(markdown, /Pass finished/);
+  assert.match(markdown, /\| yes \|/);
+});
+
+test('Markdown export fences correction text so pasted markup cannot become report structure', () => {
+  const correction = '# Injected heading\n<script>alert(1)</script>\n```\nmalicious close';
+  const progress = normalizeProgressRecord({ annotations: [validAnnotation({ correction })] }, REDPEN_CASES);
+  const markdown = buildMarkdownReport(REDPEN_CASES, progress, '2026-01-03T00:00:00.000Z');
+  assert.ok(markdown.includes(`\`\`\`\`text\n${correction}\n\`\`\`\``), 'correction should be preserved inside a four-backtick fence');
+});
+
+test('Markdown export does not transmit or invent learner data when empty', () => {
+  const markdown = buildMarkdownReport(REDPEN_CASES, createEmptyProgress(), '2026-01-03T00:00:00.000Z');
+  assert.match(markdown, /No case evidence has been recorded yet/);
+  assert.match(markdown, /No annotations are stored/);
+});
+
+test('export filenames are sanitized while preserving the requested report kinds', () => {
+  assert.deepEqual(exportFileNames('2026-01-03'), {
+    csv: 'redpen-report-2026-01-03.csv',
+    json: 'redpen-report-2026-01-03.json',
+    markdown: 'redpen-report-2026-01-03.md'
+  });
+  assert.equal(exportFileNames('bad stamp!/x').csv, 'redpen-report-bad-stamp-x.csv');
+});
+
+test('typeNameForExport resolves canonical and unknown type ids', () => {
+  assert.equal(typeNameForExport('citation-hallucination'), 'Citation hallucination');
+  assert.equal(typeNameForExport('unknown'), 'Unknown type');
+});
