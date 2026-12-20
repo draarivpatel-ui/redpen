@@ -51,5 +51,10 @@ export function blindSpotSummary(spots) {
   if (!tested.length) return 'No catch rate is measured yet. Catch rates appear as cases are revealed.';
   const weakest = tested.slice().sort((a, b) => a.catchRate - b.catchRate)[0];
   const strongest = tested.slice().sort((a, b) => b.catchRate - a.catchRate)[0];
+  // A single measured category, or several that share one rate, has no weakest and strongest pair.
+  if (strongest.catchRate === weakest.catchRate) {
+    if (tested.length === 1) return `${weakest.name} is the only measured category so far, at ${weakest.catchPercent} percent.`;
+    return `All ${tested.length} measured categories are tied at ${weakest.catchPercent} percent.`;
+  }
   return `${weakest.name} is the weakest measured category at ${weakest.catchPercent} percent. ${strongest.name} is strongest at ${strongest.catchPercent} percent.`;
 }

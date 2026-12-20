@@ -83,6 +83,39 @@ function ratio(numerator, denominator) {
   return denominator > 0 ? numerator / denominator : 0;
 }
 
+function pooledOverall01(evaluations) {
+  const totals = evaluations.reduce((sum, evaluation) => {
+    sum.faults += evaluation.faultCount;
+    sum.clean += evaluation.cleanCount;
+    sum.marks += evaluation.markedCount;
+    sum.caught += evaluation.correctDetections;
+    sum.typeCorrect += evaluation.typeCorrectCount;
+    sum.falsePositives += evaluation.falsePositives;
+    sum.correctionScore += evaluation.correctionScoreTotal;
+    sum.calibrationSquaredError += evaluation.calibrationSquaredError;
+    return sum;
+  }, {
+    faults: 0,
+    clean: 0,
+    marks: 0,
+    caught: 0,
+    typeCorrect: 0,
+    falsePositives: 0,
+    correctionScore: 0,
+    calibrationSquaredError: 0
+  });
+  const precision = ratio(totals.caught, totals.marks);
+  const recall = ratio(totals.caught, totals.faults);
+  const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+  const typeAccuracy = ratio(totals.typeCorrect, totals.caught);
+  const correctionMean = ratio(totals.correctionScore, totals.caught);
+  const falseAlarmRate = ratio(totals.falsePositives, totals.clean);
+  const calibrationError = totals.marks ? totals.calibrationSquaredError / totals.marks : 1;
+  const calibrationScore = Math.max(0, 1 - calibrationError);
+  const engagement = totals.marks ? 1 : 0;
+  return engagement * ((0.35 * f1) + (0.20 * typeAccuracy * recall) + (0.20 * correctionMean * recall) + (0.15 * calibrationScore) + (0.10 * (1 - falseAlarmRate)));
+}
+
 export function evaluateCaseAttempt(caseData, annotations) {
   if (!caseData) throw new Error('evaluateCaseAttempt requires case data');
   const latest = latestAnnotationsBySegment(annotations, caseData.id);
@@ -269,6 +302,7 @@ export function evaluatePortfolio(cases, annotations, completedCases = {}) {
       sum.revealed.caught += evaluation.correctDetections;
       sum.revealed.missed += evaluation.missedFaults;
       sum.revealed.falsePositives += evaluation.falsePositives;
+      sum.revealed.wrongType += evaluation.wrongType;
     } else {
       sum.unfinished.cases += 1;
       sum.unfinished.caught += evaluation.correctDetections;
@@ -287,7 +321,7 @@ export function evaluatePortfolio(cases, annotations, completedCases = {}) {
     wrongType: 0,
     correctionScore: 0,
     calibrationSquaredError: 0,
-    revealed: { cases: 0, faults: 0, clean: 0, caught: 0, missed: 0, falsePositives: 0 },
+    revealed: { cases: 0, faults: 0, clean: 0, caught: 0, missed: 0, falsePositives: 0, wrongType: 0 },
     unfinished: { cases: 0, caught: 0, wrongType: 0, falseFlags: 0 }
   });
   const precision = ratio(totals.caught, totals.marks);
@@ -298,25 +332,32 @@ export function evaluatePortfolio(cases, annotations, completedCases = {}) {
   const falseAlarmRate = ratio(totals.falsePositives, totals.clean);
   const calibrationError = totals.marks ? totals.calibrationSquaredError / totals.marks : 1;
   const calibrationScore = Math.max(0, 1 - calibrationError);
-  const engagement = totals.marks ? 1 : 0;
-  // The overall score keeps every attempted case, so it stays a running score while a case is in
-  // progress. The rates whose denominators are answer key counts are reported for revealed cases
-  // only, and are null until a case is revealed.
-  const overall01 = engagement * ((0.35 * f1) + (0.20 * typeAccuracy * recall) + (0.20 * correctionMean * recall) + (0.15 * calibrationScore) + (0.10 * (1 - falseAlarmRate)));
+  // The published score weights divide by seeded-fault and clean-step counts. Until those counts
+  // are revealed, even a numeric running score can be solved for them. The portfolio score and
+  // each unfinished case score therefore stay unmeasured, and the running score pools revealed
+  // cases only.
+  const revealedEvaluations = evaluations.filter((evaluation) => completedCases[evaluation.caseId]);
+  const overall01 = revealedEvaluations.length ? pooledOverall01(revealedEvaluations) : null;
+  const visibleEvaluations = evaluations.map((evaluation) => (
+    completedCases[evaluation.caseId] ? evaluation : Object.freeze({ ...evaluation, overall: null })
+  ));
   const revealedRecall = totals.revealed.faults ? ratio(totals.revealed.caught, totals.revealed.faults) : null;
   const revealedFalseAlarmRate = totals.revealed.clean ? ratio(totals.revealed.falsePositives, totals.revealed.clean) : null;
   return Object.freeze({
     attemptedCases: evaluations.length,
     revealedCases: totals.revealed.cases,
     unfinishedCases: totals.unfinished.cases,
-    evaluations: Object.freeze(evaluations),
+    evaluations: Object.freeze(visibleEvaluations),
     totalSeededFaults: totals.revealed.faults,
     caughtFaults: totals.revealed.caught,
     missedFaults: totals.revealed.missed,
     unfinished: Object.freeze({ ...totals.unfinished }),
     falsePositives: totals.falsePositives,
     wrongType: totals.wrongType,
-    overall: round1(overall01 * 100),
+    // The same two counts for revealed cases only, so a report can pair them with caughtFaults.
+    revealedFalsePositives: totals.revealed.falsePositives,
+    revealedWrongType: totals.revealed.wrongType,
+    overall: overall01 === null ? null : round1(overall01 * 100),
     precision: round1(precision * 100),
     recall: revealedRecall === null ? null : round1(revealedRecall * 100),
     f1: round1(f1 * 100),

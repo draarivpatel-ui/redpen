@@ -571,7 +571,7 @@ h3 {
 .distribution-hidden {
   margin-bottom: 0;
   color: var(--ink-soft);
-  font-size: 0.88rem;
+  font-size: 1rem;
 }
 
 /* Finish is disabled once a case is revealed or while the guided demo runs. It keeps full opacity
@@ -1231,11 +1231,17 @@ textarea:focus {
   font-weight: 650;
 }
 
-.radar-summary,
-.type-note {
+.radar-summary {
   margin: 0.5rem 0 0;
   color: var(--ink-soft);
   font-size: 0.88rem;
+}
+
+/* The note under the error type table is a sentence to read, so it keeps the body text size. */
+.type-note {
+  margin: 0.5rem 0 0;
+  color: var(--ink-soft);
+  font-size: 1rem;
 }
 
 .table-wrap {
@@ -1490,9 +1496,17 @@ tbody th {
     text-transform: uppercase;
   }
 
+  /* The last cell of a row spans both columns and drops to its own line, which leaves an empty cell
+     beside the third one. A blind-spot row paints its wash once, on the row itself, and its cells
+     stay transparent, so the empty cell matches. The wash is translucent, so a second coat on each
+     cell would darken it. */
+  .blind-row {
+    background: linear-gradient(var(--pen-wash), var(--pen-wash)) var(--surface-strong);
+  }
+
   .blind-row th,
   .blind-row td {
-    background: var(--pen-wash);
+    background: transparent;
   }
 }
 

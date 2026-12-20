@@ -116,6 +116,8 @@ export function buildJsonReport(cases, progress, generatedAt = '1970-01-01T00:00
     schema: 'redpen-report/v1',
     generatedAt,
     privacy: 'All annotations and scoring evidence are local to the exporting browser.',
+    // Counts of faults and marks cover revealed cases, as caughtFaults does. Marks waiting in a case
+    // still in progress are listed apart, the same way the blind spots list them.
     summary: {
       attemptedCases: portfolio.attemptedCases,
       revealedCases: portfolio.revealedCases,
@@ -123,10 +125,12 @@ export function buildJsonReport(cases, progress, generatedAt = '1970-01-01T00:00
       completedCases: Object.keys(completedCases).filter((caseId) => completedCases[caseId]).length,
       totalSeededFaults: portfolio.totalSeededFaults,
       caughtFaults: portfolio.caughtFaults,
-      unfinishedCaught: portfolio.unfinished.caught,
       missedFaults: portfolio.missedFaults,
-      falsePositives: portfolio.falsePositives,
-      wrongType: portfolio.wrongType,
+      falsePositives: portfolio.revealedFalsePositives,
+      wrongType: portfolio.revealedWrongType,
+      unfinishedCaught: portfolio.unfinished.caught,
+      unfinishedWrongType: portfolio.unfinished.wrongType,
+      unfinishedFalseFlags: portfolio.unfinished.falseFlags,
       overall: portfolio.overall,
       precision: portfolio.precision,
       recall: portfolio.recall,
@@ -140,7 +144,7 @@ export function buildJsonReport(cases, progress, generatedAt = '1970-01-01T00:00
     cases: portfolio.evaluations.map((evaluation) => ({
       caseId: evaluation.caseId,
       title: evaluation.title,
-      overall: evaluation.overall,
+      overall: isRevealed(evaluation.caseId) ? evaluation.overall : null,
       precision: evaluation.precision,
       recall: isRevealed(evaluation.caseId) ? evaluation.recall : null,
       typeAccuracy: evaluation.typeAccuracy,
@@ -166,7 +170,7 @@ export function buildMarkdownReport(cases, progress, generatedAt = '1970-01-01T0
   lines.push('');
   lines.push('| Measure | Value |');
   lines.push('| --- | ---: |');
-  lines.push(`| Error-Catch Calibration | ${portfolio.overall}% |`);
+  lines.push(`| Error-Catch Calibration | ${markdownRate(portfolio.overall)} |`);
   lines.push(`| Precision | ${portfolio.precision}% |`);
   lines.push(`| Recall | ${markdownRate(portfolio.recall)} |`);
   lines.push(`| Error type accuracy | ${portfolio.typeAccuracy}% |`);
@@ -195,7 +199,7 @@ export function buildMarkdownReport(cases, progress, generatedAt = '1970-01-01T0
     lines.push('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
     for (const evaluation of portfolio.evaluations) {
       const revealed = Boolean(completedCases[evaluation.caseId]);
-      lines.push(`| ${escapeMarkdownCell(evaluation.title)} | ${evaluation.overall}% | ${evaluation.precision}% | ${markdownRate(revealed ? evaluation.recall : null)} | ${evaluation.typeAccuracy}% | ${evaluation.correctionMean}% | ${revealed ? 'yes' : 'no'} |`);
+      lines.push(`| ${escapeMarkdownCell(evaluation.title)} | ${markdownRate(revealed ? evaluation.overall : null)} | ${evaluation.precision}% | ${markdownRate(revealed ? evaluation.recall : null)} | ${evaluation.typeAccuracy}% | ${evaluation.correctionMean}% | ${revealed ? 'yes' : 'no'} |`);
     }
   }
   lines.push('');

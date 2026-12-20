@@ -242,7 +242,9 @@ function renderCaseList() {
     const status = document.createElement('span');
     status.className = 'case-card-status';
     if (evaluation) {
-      status.textContent = `${caughtFaultLabel(evaluation, caseIsRevealed(caseData.id))} · score ${evaluation.overall}%`;
+      const revealed = caseIsRevealed(caseData.id);
+      const score = revealed ? `score ${evaluation.overall}%` : 'score hidden until reveal';
+      status.textContent = `${caughtFaultLabel(evaluation, revealed)} · ${score}`;
     } else {
       status.textContent = 'No local evidence yet';
     }
@@ -781,7 +783,7 @@ function renderDashboard() {
   dom.evidenceMode.textContent = state.viewMode === 'demo'
     ? 'Judge demo evidence. These annotations stay separate from your stored student evidence.'
     : 'Student evidence stored locally in this browser.';
-  setText(dom.scoreOverall, `${portfolio.overall}%`);
+  setText(dom.scoreOverall, rateLabel(portfolio.overall));
   setText(dom.scorePrecision, `${portfolio.precision}%`);
   setText(dom.scoreRecall, rateLabel(portfolio.recall));
   setText(dom.scoreType, `${portfolio.typeAccuracy}%`);
@@ -876,9 +878,10 @@ function renderCaseResults(portfolio) {
     detail.textContent = `${caughtFaultLabel(evaluation, caseIsRevealed(evaluation.caseId))} · ${evaluation.falsePositives} false alarms · ${evaluation.wrongType} wrong type marks`;
     const meter = document.createElement('div');
     meter.className = 'result-meter';
-    meter.innerHTML = `<span style="width:${Math.max(2, evaluation.overall)}%"></span>`;
+    const measured = caseIsRevealed(evaluation.caseId) && evaluation.overall !== null;
+    meter.innerHTML = `<span style="width:${measured ? Math.max(2, evaluation.overall) : 0}%"></span>`;
     const score = document.createElement('b');
-    score.textContent = `${evaluation.overall}%`;
+    score.textContent = measured ? `${evaluation.overall}%` : 'Hidden until reveal';
     card.append(title, detail, meter, score);
     dom.caseResults.appendChild(card);
   }

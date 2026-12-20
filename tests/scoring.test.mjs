@@ -261,6 +261,7 @@ test('a completed zero-mark grading pass counts as case evidence', () => {
   assert.equal(portfolio.totalSeededFaults, 3);
   assert.equal(portfolio.caughtFaults, 0);
   assert.equal(portfolio.recall, 0);
+  assert.equal(portfolio.overall, 0);
   assert.equal(portfolio.evaluations.length, 1);
   const sign = portfolio.blindSpots.find((spot) => spot.id === 'sign-algebra');
   assert.equal(sign.untested, false);
@@ -276,10 +277,10 @@ test('attemptedCaseIds appends completed cases without duplicating annotated cas
   }), ['algebra-quadratic-audit', 'physics-projectile-audit']);
 });
 
-test('portfolio with no annotations is an empty but valid zero report', () => {
+test('portfolio with no annotations is an empty but valid unmeasured report', () => {
   const portfolio = evaluatePortfolio(REDPEN_CASES, []);
   assert.equal(portfolio.attemptedCases, 0);
-  assert.equal(portfolio.overall, 0);
+  assert.equal(portfolio.overall, null);
   assert.equal(portfolio.evaluations.length, 0);
   assert.equal(portfolio.blindSpots.every((spot) => spot.untested), true);
 });

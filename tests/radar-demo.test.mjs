@@ -82,6 +82,30 @@ test('blindSpotSummary names weakest and strongest measured categories', () => {
   assert.match(summary, /Unit mismatch is strongest/);
 });
 
+test('blindSpotSummary reports a tie instead of naming one category as weakest and strongest', () => {
+  const measured = (name, catchRate) => ({ name, catchRate, catchPercent: Math.round(catchRate * 1000) / 10, untested: false });
+  const untested = { name: 'Sign / algebra', catchRate: 0, catchPercent: 0, untested: true };
+  assert.equal(blindSpotSummary([measured('Unit mismatch', 1), untested]), 'Unit mismatch is the only measured category so far, at 100 percent.');
+  assert.equal(
+    blindSpotSummary([measured('Unit mismatch', 1), measured('Logical leap', 1), measured('Boundary error', 1), untested, untested]),
+    'All 3 measured categories are tied at 100 percent.'
+  );
+  assert.equal(
+    blindSpotSummary([measured('Unit mismatch', 2 / 3), measured('Logical leap', 4 / 6)]),
+    'All 2 measured categories are tied at 66.7 percent.'
+  );
+  assert.equal(
+    blindSpotSummary([measured('Unit mismatch', 1), measured('Logical leap', 1), measured('Boundary error', 0.5)]),
+    'Boundary error is the weakest measured category at 50 percent. Unit mismatch is strongest at 100 percent.'
+  );
+});
+
+test('guided demo radar summary reports the tie between its three measured categories', () => {
+  const complete = evaluatePortfolio(REDPEN_CASES, createDemoAnnotations(), { [JUDGE_DEMO_SCRIPT.caseId]: true });
+  assert.equal(complete.blindSpots.filter((spot) => !spot.untested).length, 3);
+  assert.equal(blindSpotSummary(complete.blindSpots), 'All 3 measured categories are tied at 100 percent.');
+});
+
 test('judge demo targets an existing case and valid segments', () => {
   const caseData = getCaseById(JUDGE_DEMO_SCRIPT.caseId);
   assert.ok(caseData);
@@ -151,6 +175,7 @@ test('guided demo rates wait for the reveal the same way student evidence does',
   assert.equal(running.precision, 75);
   assert.equal(running.recall, null);
   assert.equal(running.falseAlarmRate, null);
+  assert.equal(running.overall, null);
   assert.equal(running.totalSeededFaults, 0);
   assert.equal(running.unfinished.caught, 3);
   assert.ok(running.blindSpots.every((spot) => spot.untested));
