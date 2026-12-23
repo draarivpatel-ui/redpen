@@ -1,26 +1,24 @@
 # Product
 
-<!-- impeccable:product-schema 1 -->
-
 ## Platform
 
 web
 
 ## Stack
 
-Static HTML5, CSS3, and vanilla JavaScript ES modules. This is explicit in the delegated ConstructEd 2026 implementation brief. The same brief requires file protocol compatibility, static HTTP compatibility, zero runtime dependencies, offline capability, and no external service.
+Static HTML5, CSS3, and vanilla JavaScript ES modules. The app runs from a file or a static server, works offline, and has no runtime dependency and no external service.
 
 ## Users
 
-High school and early college students who use AI answers but need stronger verification habits. Teachers and hackathon judges are secondary evaluators who need to see how the product measures error detection rather than answer completion. This record is inferred from the explicit delegated brief because this implementation session is a subagent build with no separate interview round.
+High school and early college students who use AI answers but need stronger verification habits. Teachers and hackathon judges are secondary evaluators who need to see how the product measures error detection rather than answer completion.
 
 ## Product Purpose
 
-Redpen turns students into graders. Instead of passively reading a polished answer, the learner inspects realistic error-seeded STEM and writing solutions, marks the exact faulty step, classifies the failure, writes the correction, and receives calibrated feedback. Success means the learner catches more seeded faults over time, avoids false alarms, and can explain the repair in their own words.
+Redpen turns students into graders. Instead of passively reading a polished answer, the learner inspects realistic STEM and writing solutions, marks any faulty step, classifies the failure, writes the correction, and receives calibrated feedback. A solution can be fully correct, so confirming good work is part of the skill. Success means the learner catches more seeded faults over time, avoids false alarms, and can explain the repair in their own words.
 
 ## Positioning
 
-Unlike an AI tutor that generates help for the student, Redpen reverses authority. The student audits the answer. Its distinct mechanism is a shared error taxonomy, exact-step annotation, deterministic correction feedback, confidence calibration, and a personal blind-spot radar across error categories.
+Unlike an AI tutor that generates help for the student, Redpen reverses authority. The student audits the answer. Its distinct mechanism is a shared error taxonomy, exact-step annotation, a reference repair for self-comparison, confidence calibration, and a personal blind-spot radar across error categories.
 
 ## Operating Context
 
@@ -28,7 +26,7 @@ A ConstructEd 2026 hackathon prototype that must work as a local static artifact
 
 ## Capabilities and Constraints
 
-Confirmed capabilities are seeded STEM and writing solutions, exact-segment grading, five error classes, correction entry, confidence capture, first-attempt locking after feedback or reveal, completion-aware pooled scoring, blind-spot radar, session persistence, guided judge demo, dark and light themes, keyboard access, CSV, Markdown, and JSON export. Constraints are no runtime network dependency, no external URLs, no fabricated users or classroom outcomes, no AI service at runtime, and formula-injection-safe CSV export.
+Confirmed capabilities are seeded STEM and writing solutions, a varying fault count that can be zero, exact-segment grading, six error classes with accepted second labels, an unscored key concept checklist, correction entry, confidence capture, first-attempt locking after feedback or reveal, completion-aware pooled scoring, blind-spot radar, session persistence, guided judge demo, dark and light themes, keyboard access, CSV, Markdown, and JSON export. Constraints are no runtime network dependency, no external URLs, no fabricated users or classroom outcomes, no AI service at runtime, and formula-injection-safe CSV export.
 
 ## Brand Commitments
 
@@ -36,14 +34,14 @@ Name Redpen. The product centers on the familiar teacherly red annotation ritual
 
 ## Evidence on Hand
 
-The delegated scout brief documents ConstructEd 2026 eligibility, cash prizes, deadline, AI permission, themes, and submission format. No student pilot, teacher partner, classroom trial, or user outcome exists and none may be claimed.
+No student pilot, teacher partner, classroom trial, or user outcome exists and none may be claimed. A pilot evaluation plan is in `README.md`.
 
 ## Product Principles
 
 1. Make verification the learning activity, not an afterthought.
 2. Require exact evidence before feedback.
 3. Measure blind spots by error type so practice becomes targeted.
-4. Treat correction writing as part of the work, not optional text.
+4. Treat correction writing as part of the work, and never pretend that software judged its meaning.
 5. Keep all learner evidence local, inspectable, and exportable.
 
 ## Accessibility & Inclusion

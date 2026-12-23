@@ -1,4 +1,5 @@
 import { evaluatePortfolio, annotationOutcome, blindSpotCaughtLabel, unfinishedMarksLabel } from './scoring.js';
+import { rubricTermsLabel } from './correction.js';
 import { errorTypeById } from './taxonomy.js';
 
 export function escapeCsvCell(value) {
@@ -12,7 +13,7 @@ function escapeMarkdownCell(value) {
   return String(value === null || value === undefined ? '' : value).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 }
 
-// A rate that needs the answer key of a case is null until a case is revealed.
+// A rate is null while there is nothing to measure it on, or while its answer key is hidden.
 function markdownRate(value) {
   return value === null ? 'not measured' : `${value}%`;
 }
@@ -23,6 +24,12 @@ function fencedPlainText(value) {
   const runs = Array.from(text.matchAll(/`+/g), (match) => match[0].length);
   const fence = '`'.repeat(Math.max(3, ...runs.map((length) => length + 1)));
   return [`${fence}text`, text, fence];
+}
+
+function typeResultLabel(outcome) {
+  if (!outcome.detectionCorrect) return 'not applicable';
+  if (!outcome.typeCorrect) return 'wrong type';
+  return outcome.typeIsPrimary ? 'correct type' : 'accepted secondary type';
 }
 
 function annotationRows(cases, annotations) {
@@ -43,8 +50,9 @@ function annotationRows(cases, annotations) {
       expectedType: outcome.expectedType || 'clean',
       expectedTypeName: outcome.expectedTypeName,
       detection: outcome.detectionCorrect ? 'correct detection' : 'false alarm',
-      typeResult: outcome.detectionCorrect ? (outcome.typeCorrect ? 'correct type' : 'wrong type') : 'not applicable',
-      correctionScore: outcome.correction ? Math.round(outcome.correction.score * 100) : 0,
+      typeResult: typeResultLabel(outcome),
+      rubricTermsMatched: outcome.conceptCheck ? outcome.conceptCheck.matchedCount : null,
+      rubricTermsTotal: outcome.conceptCheck ? outcome.conceptCheck.totalCount : null,
       correction: annotation.correction,
       confidence: annotation.confidence,
       source: annotation.source,
@@ -67,7 +75,8 @@ function completionRows(cases, completedCases) {
       expectedTypeName: '',
       detection: 'pass finished',
       typeResult: 'not applicable',
-      correctionScore: '',
+      rubricTermsMatched: null,
+      rubricTermsTotal: null,
       correction: '',
       confidence: '',
       source: 'completion',
@@ -78,7 +87,7 @@ function completionRows(cases, completedCases) {
 export function buildCsvReport(cases, annotations, completedCases = {}) {
   const header = [
     'record_type', 'case_id', 'case_title', 'subject', 'segment_id', 'segment_label', 'chosen_type',
-    'expected_type', 'detection', 'type_result', 'correction_score', 'confidence',
+    'expected_type', 'detection', 'type_result', 'rubric_terms_matched', 'rubric_terms_listed', 'confidence',
     'source', 'timestamp', 'correction'
   ];
   const lines = [header.map(escapeCsvCell).join(',')];
@@ -98,7 +107,8 @@ export function buildCsvReport(cases, annotations, completedCases = {}) {
       row.expectedTypeName,
       row.detection,
       row.typeResult,
-      row.correctionScore,
+      row.rubricTermsMatched,
+      row.rubricTermsTotal,
       row.confidence,
       row.source,
       row.at,
@@ -113,9 +123,10 @@ export function buildJsonReport(cases, progress, generatedAt = '1970-01-01T00:00
   const portfolio = evaluatePortfolio(cases, progress.annotations || [], completedCases);
   const isRevealed = (caseId) => Boolean(completedCases[caseId]);
   return JSON.stringify({
-    schema: 'redpen-report/v1',
+    schema: 'redpen-report/v2',
     generatedAt,
     privacy: 'All annotations and scoring evidence are local to the exporting browser.',
+    scoring: 'The overall score uses detection, error type, and confidence. Rubric term counts are a word search on the written repair and are not scored.',
     // Counts of faults and marks cover revealed cases, as caughtFaults does. Marks waiting in a case
     // still in progress are listed apart, the same way the blind spots list them.
     summary: {
@@ -135,9 +146,10 @@ export function buildJsonReport(cases, progress, generatedAt = '1970-01-01T00:00
       precision: portfolio.precision,
       recall: portfolio.recall,
       typeAccuracy: portfolio.typeAccuracy,
-      correctionMean: portfolio.correctionMean,
       calibrationScore: portfolio.calibrationScore,
-      falseAlarmRate: portfolio.falseAlarmRate
+      falseAlarmRate: portfolio.falseAlarmRate,
+      rubricTermsMatched: portfolio.rubricTermsMatched,
+      rubricTermsTotal: portfolio.rubricTermsTotal
     },
     blindSpots: portfolio.blindSpots,
     unfinished: portfolio.unfinished,
@@ -148,9 +160,10 @@ export function buildJsonReport(cases, progress, generatedAt = '1970-01-01T00:00
       precision: evaluation.precision,
       recall: isRevealed(evaluation.caseId) ? evaluation.recall : null,
       typeAccuracy: evaluation.typeAccuracy,
-      correctionMean: evaluation.correctionMean,
       calibrationScore: evaluation.calibrationScore,
       falseAlarmRate: isRevealed(evaluation.caseId) ? evaluation.falseAlarmRate : null,
+      rubricTermsMatched: evaluation.rubricTermsMatched,
+      rubricTermsTotal: evaluation.rubricTermsTotal,
       complete: isRevealed(evaluation.caseId),
       completedAt: completedCases[evaluation.caseId] || null
     })),
@@ -171,12 +184,14 @@ export function buildMarkdownReport(cases, progress, generatedAt = '1970-01-01T0
   lines.push('| Measure | Value |');
   lines.push('| --- | ---: |');
   lines.push(`| Error-Catch Calibration | ${markdownRate(portfolio.overall)} |`);
-  lines.push(`| Precision | ${portfolio.precision}% |`);
+  lines.push(`| Precision | ${markdownRate(portfolio.precision)} |`);
   lines.push(`| Recall | ${markdownRate(portfolio.recall)} |`);
-  lines.push(`| Error type accuracy | ${portfolio.typeAccuracy}% |`);
-  lines.push(`| Correction rubric mean | ${portfolio.correctionMean}% |`);
-  lines.push(`| Confidence calibration | ${portfolio.calibrationScore}% |`);
+  lines.push(`| Error type accuracy | ${markdownRate(portfolio.typeAccuracy)} |`);
+  lines.push(`| Confidence calibration | ${markdownRate(portfolio.calibrationScore)} |`);
   lines.push(`| False alarm rate | ${markdownRate(portfolio.falseAlarmRate)} |`);
+  lines.push(`| Rubric terms matched, not scored | ${rubricTermsLabel(portfolio.rubricTermsMatched, portfolio.rubricTermsTotal).toLowerCase()} |`);
+  lines.push('');
+  lines.push('Rubric terms come from a word search on the written repair. They cannot show that an explanation is correct, so they do not affect any score.');
   lines.push('');
   lines.push('## Blind spots');
   lines.push('');
@@ -195,11 +210,11 @@ export function buildMarkdownReport(cases, progress, generatedAt = '1970-01-01T0
   if (!portfolio.evaluations.length) {
     lines.push('No case evidence has been recorded yet.');
   } else {
-    lines.push('| Case | Score | Precision | Recall | Type accuracy | Correction mean | Pass finished |');
+    lines.push('| Case | Score | Precision | Recall | Type accuracy | Rubric terms matched | Pass finished |');
     lines.push('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
     for (const evaluation of portfolio.evaluations) {
       const revealed = Boolean(completedCases[evaluation.caseId]);
-      lines.push(`| ${escapeMarkdownCell(evaluation.title)} | ${markdownRate(revealed ? evaluation.overall : null)} | ${evaluation.precision}% | ${markdownRate(revealed ? evaluation.recall : null)} | ${evaluation.typeAccuracy}% | ${evaluation.correctionMean}% | ${revealed ? 'yes' : 'no'} |`);
+      lines.push(`| ${escapeMarkdownCell(evaluation.title)} | ${markdownRate(revealed ? evaluation.overall : null)} | ${markdownRate(evaluation.precision)} | ${markdownRate(revealed ? evaluation.recall : null)} | ${markdownRate(evaluation.typeAccuracy)} | ${rubricTermsLabel(evaluation.rubricTermsMatched, evaluation.rubricTermsTotal).toLowerCase()} | ${revealed ? 'yes' : 'no'} |`);
     }
   }
   lines.push('');
@@ -212,7 +227,7 @@ export function buildMarkdownReport(cases, progress, generatedAt = '1970-01-01T0
     for (const row of rows) {
       lines.push(`### ${escapeMarkdownCell(row.caseTitle)} ${escapeMarkdownCell(row.segmentLabel)}`);
       lines.push('');
-      lines.push(`Detection ${row.detection}. Type result ${row.typeResult}. Correction rubric score ${row.correctionScore}%. Confidence ${row.confidence}%. Source ${row.source}.`);
+      lines.push(`Detection ${row.detection}. Type result ${row.typeResult}. ${row.rubricTermsTotal === null ? '' : `Rubric terms matched ${rubricTermsLabel(row.rubricTermsMatched, row.rubricTermsTotal)}, not scored. `}Confidence ${row.confidence}%. Source ${row.source}.`);
       lines.push('');
       lines.push(...fencedPlainText(row.correction || 'No correction text was written.'));
       lines.push('');
@@ -220,7 +235,7 @@ export function buildMarkdownReport(cases, progress, generatedAt = '1970-01-01T0
   }
   lines.push('## AI use note');
   lines.push('');
-  lines.push('Redpen uses deterministic local rubrics at runtime. It does not send learner work to an AI service.');
+  lines.push('Redpen uses deterministic local scoring at runtime. It does not send learner work to an AI service.');
   lines.push('');
   return lines.join('\n');
 }

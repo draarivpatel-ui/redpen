@@ -55,6 +55,18 @@ for (const relative of new Set(authoredFiles)) {
   if (/[\u2013\u2014]/.test(text)) fail(`${relative} contains an em dash or en dash`);
 }
 
+// Public documents describe the product. They carry no build notes, and the test count they state
+// is the number of tests in the suite.
+const testCount = walk('tests', (path) => path.endsWith('.test.mjs'))
+  .reduce((sum, path) => sum + (readFileSync(path, 'utf8').match(/^test\(/gm) || []).length, 0);
+for (const relative of ['README.md', 'PRODUCT.md', 'DEVPOST_SUBMISSION_PACK.md']) {
+  const text = read(relative);
+  if (/\bsub-?agent|\bdelegated\b|scout brief|presses submit|do not submit|\/Users\//i.test(text)) fail(`${relative} contains internal build or submission notes`);
+  const stated = text.match(/\b(\d+) tests\b/);
+  if (relative !== 'PRODUCT.md' && !stated) fail(`${relative} does not state the test count`);
+  if (stated && Number(stated[1]) !== testCount) fail(`${relative} states ${stated[1]} tests but the suite has ${testCount}`);
+}
+
 const runtimeFiles = [
   'index.html',
   'styles.css',

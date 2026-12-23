@@ -1,4 +1,4 @@
-const REDPEN_CACHE = 'redpen-offline-2026-12-20-16';
+const REDPEN_CACHE = 'redpen-offline-2026-12-22-17';
 
 const PRECACHE_URLS = [
   './',

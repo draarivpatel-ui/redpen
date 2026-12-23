@@ -9,7 +9,11 @@ import {
   computeBlindSpots,
   evaluatePortfolio,
   nextPracticeRecommendation,
-  annotationOutcome
+  annotationOutcome,
+  headlineScore01,
+  HEADLINE_WEIGHTS,
+  caughtFaultLabel,
+  countLabel
 } from '../src/scoring.js';
 
 function annotation(caseId, segmentId, type, confidence = 80, correction = null, atIndex = 0) {
@@ -66,9 +70,9 @@ test('two correct detections with one miss produce the deterministic calibration
   assert.equal(evaluation.recall, 66.7);
   assert.equal(evaluation.f1, 80);
   assert.equal(evaluation.typeAccuracy, 100);
-  assert.equal(evaluation.correctionMean, 100);
   assert.equal(evaluation.calibrationScore, 100);
-  assert.equal(evaluation.overall, 79.7);
+  // 0.5 x 0.8 + (2/3) x (0.3 x 1 + 0.2 x 1) = 0.4 + 0.3333
+  assert.equal(evaluation.overall, 73.3);
 });
 
 test('one careful catch cannot dominate the overall score when two faults are missed', () => {
@@ -77,10 +81,11 @@ test('one careful catch cannot dominate the overall score when two faults are mi
     annotation(caseData.id, 'quad-03', 'sign-algebra', 100, null, 0)
   ]);
   assert.equal(evaluation.recall, 33.3);
-  assert.ok(evaluation.overall < 60, `overall ${evaluation.overall} should stay below 60`);
+  // 0.5 x 0.5 + (1/3) x 0.5
+  assert.equal(evaluation.overall, 41.7);
 });
 
-test('catching every fault with correct type and reference correction yields a perfect overall score', () => {
+test('catching every fault with correct type and full confidence yields a perfect overall score', () => {
   const caseData = getCaseById('algebra-quadratic-audit');
   const annotations = caseData.segments.filter((segment) => segment.fault).map((segment, index) => (
     annotation(caseData.id, segment.id, segment.fault.type, 100, segment.fault.correction, index)
@@ -168,7 +173,8 @@ test('annotationOutcome reports expected and chosen type names for a correct det
   assert.equal(outcome.typeCorrect, true);
   assert.equal(outcome.expectedTypeName, 'Unit mismatch');
   assert.equal(outcome.chosenTypeName, 'Unit mismatch');
-  assert.ok(outcome.correction.score >= 0.8);
+  assert.equal(outcome.typeIsPrimary, true);
+  assert.equal(outcome.conceptCheck.matchedCount, 2);
 });
 
 test('annotationOutcome identifies a clean segment as a false alarm', () => {
@@ -176,7 +182,7 @@ test('annotationOutcome identifies a clean segment as a false alarm', () => {
   const outcome = annotationOutcome(caseData, annotation(caseData.id, 'proj-02', 'logical-leap', 20));
   assert.equal(outcome.detectionCorrect, false);
   assert.equal(outcome.typeCorrect, false);
-  assert.equal(outcome.correction, null);
+  assert.equal(outcome.conceptCheck, null);
   assert.equal(outcome.expectedTypeName, 'No fault');
 });
 
@@ -229,7 +235,7 @@ test('portfolio aggregation pools rates across revealed cases using their natura
   assert.equal(portfolio.caughtFaults, 2);
   assert.equal(portfolio.missedFaults, 4);
   assert.equal(portfolio.evaluations.length, 2);
-  assert.equal(portfolio.blindSpots.length, 5);
+  assert.equal(portfolio.blindSpots.length, 6);
   assert.equal(portfolio.precision, 100);
   assert.equal(portfolio.recall, 33.3);
 });
@@ -305,11 +311,11 @@ test('recommendation avoids completed cases while an unrevealed weak-type case r
   const completedCases = {
     'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z',
     'chemistry-titration-audit': '2026-01-03T00:00:00.000Z',
-    'calculus-optimization-audit': '2026-01-04T00:00:00.000Z'
+    'calculus-rectangle-audit': '2026-01-04T00:00:00.000Z'
   };
   const recommendation = nextPracticeRecommendation(REDPEN_CASES, annotations, completedCases);
   assert.equal(recommendation.kind, 'blind-spot');
-  assert.equal(recommendation.caseId, 'geometry-radians-audit');
+  assert.equal(recommendation.caseId, 'cs-positive-sum-audit');
 });
 
 test('recommendation labels weak-type review when every matching case has revealed answers', () => {
@@ -317,8 +323,7 @@ test('recommendation labels weak-type review when every matching case has reveal
   const completedCases = {
     'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z',
     'chemistry-titration-audit': '2026-01-03T00:00:00.000Z',
-    'calculus-optimization-audit': '2026-01-04T00:00:00.000Z',
-    'geometry-radians-audit': '2026-01-05T00:00:00.000Z'
+    'cs-positive-sum-audit': '2026-01-05T00:00:00.000Z'
   };
   const recommendation = nextPracticeRecommendation(REDPEN_CASES, annotations, completedCases);
   assert.equal(recommendation.kind, 'review');
@@ -339,7 +344,136 @@ test('recommendation falls back to review after every seeded fault is caught in 
       serial += 1;
       return annotation(caseData.id, segment.id, segment.fault.type, 100, segment.fault.correction, serial);
     }));
-  const recommendation = nextPracticeRecommendation(REDPEN_CASES, annotations);
+  const cleanCases = Object.fromEntries(REDPEN_CASES
+    .filter((caseData) => caseData.segments.every((segment) => !segment.fault))
+    .map((caseData) => [caseData.id, '2026-01-02T00:00:00.000Z']));
+  const recommendation = nextPracticeRecommendation(REDPEN_CASES, annotations, cleanCases);
   assert.equal(recommendation.kind, 'review');
   assert.equal(recommendation.caseId, null);
+});
+
+const REVEALED = '2026-01-02T00:00:00.000Z';
+const CLEAN_CASE = 'probability-screening-audit';
+
+function markEveryFault(caseData, correctionFor) {
+  return caseData.segments.filter((segment) => segment.fault).map((segment, index) => (
+    annotation(caseData.id, segment.id, segment.fault.type, 90, correctionFor(segment), index)
+  ));
+}
+
+test('a wrong repair full of rubric keywords never changes the headline score', () => {
+  const buzzwords = (segment) => `This is wrong on purpose: ${segment.fault.concepts.map((concept) => concept.synonyms[0]).join(', ')}, so the step was right all along.`;
+  const texts = [buzzwords, (segment) => segment.fault.correction, () => 'zzz zzz zzz zzz', () => ''];
+  for (const caseData of REDPEN_CASES.filter((item) => item.segments.some((segment) => segment.fault))) {
+    const completed = { [caseData.id]: REVEALED };
+    const marks = texts.map((correctionFor) => markEveryFault(caseData, correctionFor));
+    // The empty string falls back to the reference repair in the helper, so clear it here.
+    marks[3] = marks[3].map((item) => ({ ...item, correction: '' }));
+    const caseScores = marks.map((list) => evaluateCaseAttempt(caseData, list).overall);
+    const portfolioScores = marks.map((list) => evaluatePortfolio(REDPEN_CASES, list, completed).overall);
+    assert.equal(new Set([...caseScores, ...portfolioScores]).size, 1, `${caseData.id} ${JSON.stringify({ caseScores, portfolioScores })}`);
+    // The checklist does see the difference, so the texts really are different evidence.
+    const matched = marks.map((list) => evaluateCaseAttempt(caseData, list).rubricTermsMatched);
+    assert.equal(matched[0], evaluateCaseAttempt(caseData, marks[0]).rubricTermsTotal, caseData.id);
+    assert.equal(matched[2], 0, caseData.id);
+    assert.equal(matched[3], 0, caseData.id);
+  }
+});
+
+test('rubric keywords cannot rescue a wrong type, a missed fault, or a false alarm', () => {
+  const caseData = getCaseById('algebra-quadratic-audit');
+  const keywordStuffed = caseData.segments.filter((segment) => segment.fault).flatMap((segment) => segment.fault.concepts.map((concept) => concept.synonyms[0])).join(' ');
+  const weakMarks = (text) => [
+    annotation(caseData.id, 'quad-03', 'unit-mismatch', 90, text, 0),
+    annotation(caseData.id, 'quad-02', 'boundary-error', 90, text, 1)
+  ];
+  const stuffed = evaluateCaseAttempt(caseData, weakMarks(keywordStuffed));
+  const plain = evaluateCaseAttempt(caseData, weakMarks('zzz zzz zzz zzz'));
+  assert.equal(stuffed.overall, plain.overall);
+  assert.ok(stuffed.overall < 30, `overall ${stuffed.overall}`);
+});
+
+test('headline weights cover detection, type, and calibration and add up to one', () => {
+  assert.deepEqual(Object.keys(HEADLINE_WEIGHTS), ['detection', 'type', 'calibration']);
+  assert.equal(Math.round(Object.values(HEADLINE_WEIGHTS).reduce((sum, weight) => sum + weight, 0) * 1000), 1000);
+});
+
+test('marks that catch nothing earn nothing, whatever confidence they carry', () => {
+  const caseData = getCaseById('physics-projectile-audit');
+  for (const confidence of [0, 50, 100]) {
+    assert.equal(evaluateCaseAttempt(caseData, [annotation(caseData.id, 'proj-02', 'boundary-error', confidence)]).overall, 0);
+  }
+});
+
+test('leaving a clean case unmarked is the perfect answer and leaving a faulty case unmarked is zero', () => {
+  const clean = evaluateCaseAttempt(getCaseById(CLEAN_CASE), []);
+  assert.equal(clean.faultCount, 0);
+  assert.equal(clean.overall, 100);
+  assert.equal(clean.recall, null);
+  assert.equal(clean.precision, null);
+  assert.equal(clean.typeAccuracy, null);
+  assert.equal(clean.calibrationScore, null);
+  assert.equal(clean.falseAlarmRate, 0);
+  assert.equal(caughtFaultLabel(clean, true), 'No seeded faults');
+  assert.equal(caughtFaultLabel(clean, false), '0 faults caught');
+  assert.equal(evaluatePortfolio(REDPEN_CASES, [], { [CLEAN_CASE]: REVEALED }).overall, 100);
+  assert.equal(evaluateCaseAttempt(getCaseById('algebra-quadratic-audit'), []).overall, 0);
+});
+
+test('every false alarm in a clean case lowers its score, down to zero', () => {
+  const caseData = getCaseById(CLEAN_CASE);
+  const marks = caseData.segments.map((segment, index) => annotation(CLEAN_CASE, segment.id, 'logical-leap', 100, null, index));
+  const scores = marks.map((_, index) => evaluateCaseAttempt(caseData, marks.slice(0, index)).overall);
+  scores.push(evaluateCaseAttempt(caseData, marks).overall);
+  for (let index = 1; index < scores.length; index += 1) assert.ok(scores[index] < scores[index - 1], JSON.stringify(scores));
+  assert.equal(scores[0], 100);
+  // One of seven clean steps flagged at full confidence: (6/7) x 0.8.
+  assert.equal(scores[1], 68.6);
+  assert.equal(scores.at(-1), 0);
+});
+
+test('a false alarm in a clean case lowers a pooled score and a restrained pass leaves it alone', () => {
+  const algebra = markEveryFault(getCaseById('algebra-quadratic-audit'), (segment) => segment.fault.correction);
+  const completed = { 'algebra-quadratic-audit': REVEALED };
+  const alone = evaluatePortfolio(REDPEN_CASES, algebra, completed);
+  const restrained = evaluatePortfolio(REDPEN_CASES, algebra, { ...completed, [CLEAN_CASE]: REVEALED });
+  const alarmed = evaluatePortfolio(REDPEN_CASES, [...algebra, annotation(CLEAN_CASE, 'screen-05', 'logical-leap', 90)], { ...completed, [CLEAN_CASE]: REVEALED });
+  assert.equal(restrained.overall, alone.overall);
+  assert.ok(alarmed.overall < alone.overall);
+});
+
+test('case and portfolio scores share one formula', () => {
+  const caseData = getCaseById('statistics-sleep-survey-audit');
+  const marks = markEveryFault(caseData, (segment) => segment.fault.correction).slice(0, 3);
+  assert.equal(evaluatePortfolio(REDPEN_CASES, marks, { [caseData.id]: REVEALED }).overall, evaluateCaseAttempt(caseData, marks).overall);
+  assert.equal(headlineScore01({ faults: 4, clean: 3, marks: 4, caught: 4, typeCorrect: 4, falsePositives: 0, calibrationSquaredError: 0 }), 1);
+});
+
+test('an accepted secondary type earns the same credit as the primary type everywhere', () => {
+  const caseData = getCaseById('geometry-radians-audit');
+  const completed = { [caseData.id]: REVEALED };
+  for (const [segmentId, primary, secondary] of [['geom-04', 'conceptual-confusion', 'sign-algebra'], ['geom-06', 'boundary-error', 'logical-leap']]) {
+    const first = annotation(caseData.id, segmentId, primary, 90);
+    const second = annotation(caseData.id, segmentId, secondary, 90);
+    const wrong = annotation(caseData.id, segmentId, 'citation-hallucination', 90);
+    assert.equal(evaluateCaseAttempt(caseData, [second]).overall, evaluateCaseAttempt(caseData, [first]).overall);
+    assert.equal(evaluateCaseAttempt(caseData, [second]).typeAccuracy, 100);
+    assert.equal(evaluateCaseAttempt(caseData, [second]).wrongType, 0);
+    assert.equal(evaluateCaseAttempt(caseData, [second]).segmentResults.find((item) => item.segment.id === segmentId).status, 'correct');
+    assert.ok(evaluateCaseAttempt(caseData, [wrong]).overall < evaluateCaseAttempt(caseData, [first]).overall);
+    const outcome = annotationOutcome(caseData, second);
+    assert.equal(outcome.typeCorrect, true);
+    assert.equal(outcome.typeIsPrimary, false);
+    // The catch is credited to the primary row, before and after the reveal.
+    const row = (revealed) => computeBlindSpots(REDPEN_CASES, [second], revealed).find((spot) => spot.id === primary);
+    assert.equal(row(completed).caught, 1);
+    assert.equal(row(completed).wrongType, 0);
+    assert.equal(row({}).unfinishedCaught, 1);
+  }
+});
+
+test('countLabel uses the singular for exactly one', () => {
+  assert.equal(countLabel(1, 'false alarm', 'false alarms'), '1 false alarm');
+  assert.equal(countLabel(0, 'false alarm', 'false alarms'), '0 false alarms');
+  assert.equal(countLabel(2, 'false alarm', 'false alarms'), '2 false alarms');
 });

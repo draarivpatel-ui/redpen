@@ -1,3 +1,12 @@
+// Every step is judged on its own against the problem and the source packet. A clean step never
+// repeats or depends on a number from a faulty step. The number of seeded faults varies by case,
+// and a case can hold none.
+//
+// A case whose answer key changes gets a new id, so marks stored in a browser are never rescored
+// against a key the student did not see.
+//
+// fault.type is the primary label. fault.acceptedTypes lists other labels that a careful grader
+// could defend for the same step, and they earn full type credit.
 export const REDPEN_CASES = Object.freeze([
   Object.freeze({
     id: 'algebra-quadratic-audit',
@@ -117,11 +126,11 @@ export const REDPEN_CASES = Object.freeze([
         id: 'proj-03',
         label: 'Step 3',
         kind: 'work',
-        text: 'Convert the height to centimeters before solving, so -1.25 m becomes -12.5 cm.',
+        text: 'As a unit check, a displacement of -1.25 m is the same as -12.5 cm.',
         fault: Object.freeze({
           type: 'unit-mismatch',
-          correction: '1.25 m is 125 cm, not 12.5 cm. Better still, keep the calculation in meters because acceleration is given in m/s².',
-          explanation: 'The meter to centimeter conversion is a factor of 100. Mixing the wrong converted value with 9.8 m/s² breaks unit coherence.',
+          correction: '1.25 m is 125 cm, not 12.5 cm. The displacement is -125 cm, and the calculation should stay in meters because acceleration is given in m/s².',
+          explanation: 'The meter to centimeter conversion is a factor of 100. Using the wrong converted value with 9.8 m/s² would break unit coherence.',
           concepts: Object.freeze([
             Object.freeze({ id: 'correct-conversion', label: 'correct conversion', synonyms: Object.freeze(['125 cm', 'factor of 100', 'multiply by 100']) }),
             Object.freeze({ id: 'coherent-units', label: 'coherent units', synonyms: Object.freeze(['m/s²', 'meters', 'same units', 'unit coherence']) })
@@ -132,7 +141,7 @@ export const REDPEN_CASES = Object.freeze([
         id: 'proj-04',
         label: 'Step 4',
         kind: 'work',
-        text: 'Solving -1.25 = -4.9t² gives t² = 0.255 and t = 0.505 s.',
+        text: 'Working in meters, solving -1.25 = -4.9t² gives t² = 0.255 and t = 0.505 s.',
         fault: null
       }),
       Object.freeze({
@@ -141,7 +150,8 @@ export const REDPEN_CASES = Object.freeze([
         kind: 'work',
         text: 'The horizontal speed makes the ball stay in the air longer because forward motion partly cancels the downward pull of gravity.',
         fault: Object.freeze({
-          type: 'logical-leap',
+          type: 'conceptual-confusion',
+          acceptedTypes: Object.freeze(['logical-leap']),
           correction: 'Horizontal speed does not cancel gravity. Gravity acts vertically and, with air resistance ignored, vertical fall time is independent of horizontal velocity.',
           explanation: 'The statement adds an interaction that the model does not contain. Gravity acts vertically while the horizontal component remains constant when air resistance is ignored.',
           concepts: Object.freeze([
@@ -213,25 +223,25 @@ export const REDPEN_CASES = Object.freeze([
         id: 'tit-03',
         label: 'Step 3',
         kind: 'work',
-        text: 'Using the acid volume in liters, moles of HCl are 0.100 mol/L × 0.0250 L = 0.00250 mol.',
+        text: 'The moles of HCl in the sample equal its molarity multiplied by its volume in liters, n = MV.',
         fault: null
       }),
       Object.freeze({
         id: 'tit-04',
         label: 'Step 4',
         kind: 'work',
-        text: 'Because the ratio is 1 to 1, the required moles of NaOH are also 0.00250 mol.',
+        text: 'Because the ratio is 1 to 1, the moles of NaOH needed at equivalence equal the moles of HCl in the sample.',
         fault: null
       }),
       Object.freeze({
         id: 'tit-05',
         label: 'Step 5',
         kind: 'work',
-        text: 'Since M = n/V, rearrange it as V = M/n. Therefore V = 0.0800 / 0.00250 = 32.0 L.',
+        text: 'Since M = n/V, rearrange it as V = M/n, so the NaOH volume is its molarity divided by the moles needed.',
         fault: Object.freeze({
           type: 'sign-algebra',
-          correction: 'The rearrangement is V = n/M. The volume is 0.00250 / 0.0800 = 0.03125 L, or 31.3 mL to three significant figures.',
-          explanation: 'The inverse relationship was reversed. Liters should be smaller than one liter here because the base concentration is only a little lower than the acid concentration.',
+          correction: 'The rearrangement is V = n/M, moles divided by molarity. With 0.00250 mol of NaOH the volume is 0.00250 / 0.0800 = 0.03125 L, or 31.3 mL to three significant figures.',
+          explanation: 'The inverse relationship was reversed. A unit check exposes it, because mol/L divided by mol leaves 1/L, which is not a volume.',
           concepts: Object.freeze([
             Object.freeze({ id: 'correct-rearrangement', label: 'correct rearrangement', synonyms: Object.freeze(['v = n/m', 'n/m', 'moles divided by molarity']) }),
             Object.freeze({ id: 'correct-volume', label: 'correct volume', synonyms: Object.freeze(['0.03125', '31.3 ml', '31.25 ml']) })
@@ -244,7 +254,8 @@ export const REDPEN_CASES = Object.freeze([
         kind: 'check',
         text: 'The equivalence point means the solution contains no acid or base species of any kind because they have ceased to exist.',
         fault: Object.freeze({
-          type: 'boundary-error',
+          type: 'conceptual-confusion',
+          acceptedTypes: Object.freeze(['boundary-error']),
           correction: 'At the stoichiometric equivalence point, the added moles of strong base equal the initial moles of strong acid. Water, Na⁺, Cl⁻, and tiny equilibrium amounts of H⁺ and OH⁻ are still present.',
           explanation: 'The endpoint condition is stoichiometric, not the disappearance of every acid or base related species. Boundary language must match the chemical model.',
           concepts: Object.freeze([
@@ -257,19 +268,19 @@ export const REDPEN_CASES = Object.freeze([
         id: 'tit-07',
         label: 'Step 7',
         kind: 'answer',
-        text: 'The final report says the titration requires 0.03125 L of NaOH, reported as 31.3 mL.',
+        text: 'As an independent check with both volumes in milliliters, 0.100 M × 25.0 mL = 0.0800 M × V gives V = 31.25 mL, reported as 31.3 mL.',
         fault: null
       })
     ])
   }),
   Object.freeze({
-    id: 'calculus-optimization-audit',
+    id: 'calculus-rectangle-audit',
     subject: 'Calculus',
     title: 'Optimization audit',
     difficulty: 'Single variable calculus',
     estimatedMinutes: 8,
     prompt: 'A rectangle with perimeter 40 m is to be shaped for maximum area. An AI assistant produced the following solution. Grade the response as written.',
-    learningGoal: 'Check derivative signs, endpoint behavior, domain restrictions, and whether a critical point proves a maximum.',
+    learningGoal: 'Check derivatives, endpoint behavior, domain restrictions, and whether a critical point proves a maximum.',
     sourcePacket: Object.freeze([
       'Let x and y be positive side lengths in meters. The perimeter constraint is 2x + 2y = 40, so x + y = 20.',
       'Area is A = xy, and the positive side length boundary means x and y must both remain greater than 0.'
@@ -308,16 +319,8 @@ export const REDPEN_CASES = Object.freeze([
         id: 'opt-04',
         label: 'Step 4',
         kind: 'work',
-        text: 'Set A′(x) = 0. Then 20 - 2x = 0, so x = -10.',
-        fault: Object.freeze({
-          type: 'sign-algebra',
-          correction: 'Solving 20 - 2x = 0 gives x = 10. Subtracting 20 gives -2x = -20, and dividing by -2 gives positive 10.',
-          explanation: 'A sign was dropped in the final inverse operation. The sign error also moves the critical point outside the feasible interval.',
-          concepts: Object.freeze([
-            Object.freeze({ id: 'positive-ten', label: 'x equals ten', synonyms: Object.freeze(['x = 10', 'positive 10', 'x equals 10']) }),
-            Object.freeze({ id: 'inverse-steps', label: 'inverse operations', synonyms: Object.freeze(['-2x = -20', 'dividing by -2', 'subtracting 20']) })
-          ])
-        })
+        text: 'Set A′(x) = 0. Then 20 - 2x = 0, so x = 10.',
+        fault: null
       }),
       Object.freeze({
         id: 'opt-05',
@@ -333,6 +336,7 @@ export const REDPEN_CASES = Object.freeze([
         text: 'Because a maximum exists at the critical point, endpoint behavior cannot matter for any optimization problem.',
         fault: Object.freeze({
           type: 'logical-leap',
+          acceptedTypes: Object.freeze(['boundary-error']),
           correction: 'Endpoint behavior can matter in general. A critical-point test does not remove the need to consider the feasible domain, especially when no interior maximum exists.',
           explanation: 'The conclusion overgeneralizes from this particular concave quadratic. Extrema on closed or restricted domains may occur at endpoints.',
           concepts: Object.freeze([
@@ -351,7 +355,7 @@ export const REDPEN_CASES = Object.freeze([
     ])
   }),
   Object.freeze({
-    id: 'statistics-survey-audit',
+    id: 'statistics-sleep-survey-audit',
     subject: 'Statistics',
     title: 'Survey interpretation audit',
     difficulty: 'Data reasoning',
@@ -360,15 +364,24 @@ export const REDPEN_CASES = Object.freeze([
     learningGoal: 'Distinguish association from causation, percentages from counts, and sample boundaries from population claims.',
     sourcePacket: Object.freeze([
       'Observational survey of 80 students at one school. No random assignment. Sleep and quiz score were self-reported.',
-      '48 of 80 students reported at least 8 hours of sleep. The survey did not track diet, prior knowledge, or extracurricular workload.'
+      '48 of 80 students reported at least 8 hours of sleep. The survey did not track diet, prior knowledge, or extracurricular workload, and no response rate was recorded.'
     ]),
     segments: Object.freeze([
       Object.freeze({
         id: 'stat-01',
         label: 'Step 1',
         kind: 'setup',
-        text: 'The response rate and sampling process should be inspected before interpreting the association.',
-        fault: null
+        text: 'The survey report lists a 92 percent response rate, so students who did not answer are unlikely to change the picture.',
+        fault: Object.freeze({
+          type: 'citation-hallucination',
+          acceptedTypes: Object.freeze(['logical-leap']),
+          correction: 'The packet says no response rate was recorded, so the 92 percent figure is invented and must be removed. How nonresponse affects the sample is unknown.',
+          explanation: 'The number is attributed to a survey report that does not contain it. A precise statistic is still a citation, and it has to be checkable in the packet.',
+          concepts: Object.freeze([
+            Object.freeze({ id: 'rate-absent', label: 'response rate not recorded', synonyms: Object.freeze(['no response rate', 'not recorded', 'not in the packet', 'invented', 'made up']) }),
+            Object.freeze({ id: 'nonresponse-unknown', label: 'nonresponse unknown', synonyms: Object.freeze(['nonresponse', 'did not answer', 'unknown']) })
+          ])
+        })
       }),
       Object.freeze({
         id: 'stat-02',
@@ -377,8 +390,9 @@ export const REDPEN_CASES = Object.freeze([
         text: 'Because 48 of 80 students reported at least 8 hours of sleep, that group represents 0.48% of the sample.',
         fault: Object.freeze({
           type: 'unit-mismatch',
-          correction: '48 out of 80 is 0.60 as a proportion, which is 60 percent. The value 0.48 would be 48 percent, but it is not the correct ratio here.',
-          explanation: 'A proportion and a percent differ by a factor of 100. The calculation also uses the wrong numerator ratio, since 48/80 simplifies to 0.60.',
+          acceptedTypes: Object.freeze(['sign-algebra']),
+          correction: '48 out of 80 is 0.60 as a proportion, which is 60 percent. The count 48 is not a percentage by itself.',
+          explanation: 'A proportion and a percent differ by a factor of 100. The step also turns the count 48 straight into 0.48 without dividing by 80.',
           concepts: Object.freeze([
             Object.freeze({ id: 'correct-ratio', label: 'correct ratio', synonyms: Object.freeze(['48/80', '0.60', '60%']) }),
             Object.freeze({ id: 'percent-conversion', label: 'percent conversion', synonyms: Object.freeze(['factor of 100', 'multiply by 100', 'percent']) })
@@ -421,6 +435,7 @@ export const REDPEN_CASES = Object.freeze([
         text: 'Because the sample contains exactly 80 students, the margin of error is zero.',
         fault: Object.freeze({
           type: 'boundary-error',
+          acceptedTypes: Object.freeze(['conceptual-confusion', 'logical-leap']),
           correction: 'A finite sample does not have zero margin of error. Sampling variability remains, and the exact margin depends on the estimator, confidence level, design, and population assumptions.',
           explanation: 'Eighty is the sample size, not a guarantee of exact measurement. The boundary case of perfect certainty would require conditions the survey does not claim.',
           concepts: Object.freeze([
@@ -439,7 +454,71 @@ export const REDPEN_CASES = Object.freeze([
     ])
   }),
   Object.freeze({
-    id: 'writing-civic-passage-audit',
+    id: 'probability-screening-audit',
+    subject: 'Probability',
+    title: 'Screening test audit',
+    difficulty: 'Conditional probability',
+    estimatedMinutes: 7,
+    prompt: 'A screening test is given to 10,000 people. An AI assistant estimated the chance that a person with a positive result has the condition. Grade the response as written.',
+    learningGoal: 'Track counts through a conditional probability and judge whether each stated number and conclusion is supported.',
+    sourcePacket: Object.freeze([
+      'Exactly 1 percent of the 10,000 people have the condition. The test is positive for 90 percent of the people who have it.',
+      'The test is also positive for 5 percent of the people who do not have the condition. Treat every rate as exact for this exercise.'
+    ]),
+    segments: Object.freeze([
+      Object.freeze({
+        id: 'screen-01',
+        label: 'Step 1',
+        kind: 'setup',
+        text: 'Of the 10,000 people, 1 percent have the condition. That is 100 people with it and 9,900 people without it.',
+        fault: null
+      }),
+      Object.freeze({
+        id: 'screen-02',
+        label: 'Step 2',
+        kind: 'work',
+        text: 'The test is positive for 90 percent of the 100 people with the condition, which gives 90 true positives.',
+        fault: null
+      }),
+      Object.freeze({
+        id: 'screen-03',
+        label: 'Step 3',
+        kind: 'work',
+        text: 'The test is also positive for 5 percent of the 9,900 people without the condition, which gives 495 false positives.',
+        fault: null
+      }),
+      Object.freeze({
+        id: 'screen-04',
+        label: 'Step 4',
+        kind: 'work',
+        text: 'The total number of positive results is 90 + 495 = 585.',
+        fault: null
+      }),
+      Object.freeze({
+        id: 'screen-05',
+        label: 'Step 5',
+        kind: 'work',
+        text: 'The chance of having the condition after a positive result is 90/585 = 2/13, which is about 15.4 percent.',
+        fault: null
+      }),
+      Object.freeze({
+        id: 'screen-06',
+        label: 'Step 6',
+        kind: 'check',
+        text: 'This is far below 90 percent because most positive results come from the much larger group without the condition.',
+        fault: null
+      }),
+      Object.freeze({
+        id: 'screen-07',
+        label: 'Step 7',
+        kind: 'answer',
+        text: 'A positive result raises the chance from 1 percent to about 15.4 percent, so it is evidence of the condition but not proof.',
+        fault: null
+      })
+    ])
+  }),
+  Object.freeze({
+    id: 'writing-crossing-passage-audit',
     subject: 'Writing',
     title: 'Civic passage analysis audit',
     difficulty: 'Evidence and citation',
@@ -484,16 +563,8 @@ export const REDPEN_CASES = Object.freeze([
         id: 'civic-04',
         label: 'Claim 4',
         kind: 'evidence',
-        text: 'As the passage memorably says, the gate became a classroom of impatience and rain.',
-        fault: Object.freeze({
-          type: 'citation-hallucination',
-          correction: 'The quoted sentence does not appear in the supplied passage. Replace it with a real quotation, such as the phrase about the cracked south gate or the guard report, or paraphrase without quotation marks.',
-          explanation: 'The quotation is invented. A citation must be checkable against the source packet rather than merely plausible in style.',
-          concepts: Object.freeze([
-            Object.freeze({ id: 'quote-absent', label: 'quotation absent', synonyms: Object.freeze(['does not appear', 'not in the passage', 'invented', 'fabricated']) }),
-            Object.freeze({ id: 'replace-or-paraphrase', label: 'replace or paraphrase', synonyms: Object.freeze(['replace', 'real quotation', 'paraphrase', 'quotation marks']) })
-          ])
-        })
+        text: 'Line 1 gives a reason for the repair order, since it says the north stair came first because its railing had failed twice.',
+        fault: null
       }),
       Object.freeze({
         id: 'civic-05',
@@ -568,6 +639,7 @@ export const REDPEN_CASES = Object.freeze([
         text: 'Trial C used the smallest crystals in the class, which explains why it dissolved fastest.',
         fault: Object.freeze({
           type: 'citation-hallucination',
+          acceptedTypes: Object.freeze(['logical-leap']),
           correction: 'Crystal size was not measured or reported in the packet. The sentence must remove that claim or label it as an untested alternative explanation.',
           explanation: 'The statement pretends that missing evidence exists. It is an evidence fabrication even though it sounds physically plausible.',
           concepts: Object.freeze([
@@ -601,12 +673,13 @@ export const REDPEN_CASES = Object.freeze([
     ])
   }),
   Object.freeze({
-    id: 'cs-loop-analysis-audit',
+    id: 'cs-positive-sum-audit',
     subject: 'Computer science',
     title: 'Loop analysis audit',
     difficulty: 'Algorithms',
     estimatedMinutes: 8,
-    prompt: 'An AI assistant analyzed this Python function. Grade the analysis as written.\n\nfunction snapshot. def total_positive(values):\n    total = 0\n    for i in range(1, len(values)):\n        if values[i] > 0:\n            total += values[i]\n    return total',
+    prompt: 'An AI assistant analyzed the Python function shown here. Grade the analysis as written.',
+    code: 'def total_positive(values):\n    total = 0\n    for i in range(1, len(values)):\n        if values[i] > 0:\n            total += values[i]\n    return total',
     learningGoal: 'Inspect loop bounds, empty input behavior, invariant claims, and asymptotic reasoning.',
     sourcePacket: Object.freeze([
       'Python range(1, len(values)) starts at index 1 and stops before len(values). Valid list indices begin at 0.',
@@ -642,6 +715,7 @@ export const REDPEN_CASES = Object.freeze([
         text: 'For an empty list, range(1, 0) produces one iteration at index 0, so the function still checks the only possible position.',
         fault: Object.freeze({
           type: 'boundary-error',
+          acceptedTypes: Object.freeze(['conceptual-confusion']),
           correction: 'range(1, 0) is empty, so no iteration occurs. Returning 0 for an empty list is acceptable here, but the explanation is false.',
           explanation: 'A range whose start is greater than its stop with a positive step yields no indices. The empty-input boundary is mishandled conceptually even though the returned value is harmless.',
           concepts: Object.freeze([
@@ -675,6 +749,22 @@ export const REDPEN_CASES = Object.freeze([
       Object.freeze({
         id: 'loop-06',
         label: 'Step 6',
+        kind: 'check',
+        text: 'Tracing the function on values = [1, 4, -2, 6] returns 8, because the loop adds 4, then -2, then 6.',
+        fault: Object.freeze({
+          type: 'sign-algebra',
+          acceptedTypes: Object.freeze(['conceptual-confusion']),
+          correction: 'The function returns 10. The condition values[i] > 0 skips -2, so the loop adds only 4 and 6.',
+          explanation: 'The trace adds a negative value that the condition excludes. The starting 1 is also missing from the sum, because the loop begins at index 1.',
+          concepts: Object.freeze([
+            Object.freeze({ id: 'trace-total', label: 'traced total', synonyms: Object.freeze(['returns 10', '4 + 6', 'total is 10', '= 10']) }),
+            Object.freeze({ id: 'negative-skipped', label: 'negative value skipped', synonyms: Object.freeze(['skips -2', 'skip -2', 'not positive', 'excludes', 'negative']) })
+          ])
+        })
+      }),
+      Object.freeze({
+        id: 'loop-07',
+        label: 'Step 7',
         kind: 'answer',
         text: 'A careful summary is that the intended algorithm is O(n), but the implementation omits the first element and needs a bounds fix.',
         fault: null
@@ -715,6 +805,7 @@ export const REDPEN_CASES = Object.freeze([
         text: 'Because the angle is small, 30° is already approximately 30 radians for calculator purposes.',
         fault: Object.freeze({
           type: 'unit-mismatch',
+          acceptedTypes: Object.freeze(['conceptual-confusion']),
           correction: 'Degrees are not radians. For calculator purposes 30° must be entered as π/6 radians or with an explicit degree unit.',
           explanation: 'The same numeral means different angles in degree and radian modes. Smallness in degrees does not make the units interchangeable.',
           concepts: Object.freeze([
@@ -729,9 +820,10 @@ export const REDPEN_CASES = Object.freeze([
         kind: 'work',
         text: 'On the unit circle, sin(30°) is the x-coordinate of the point.',
         fault: Object.freeze({
-          type: 'sign-algebra',
+          type: 'conceptual-confusion',
+          acceptedTypes: Object.freeze(['sign-algebra']),
           correction: 'On the unit circle, sine is the y-coordinate and cosine is the x-coordinate. Therefore sin(30°) = 1/2.',
-          explanation: 'The coordinate roles were swapped. The error is algebraic and representational rather than a calculation slip.',
+          explanation: 'The coordinate roles were swapped. The definition of sine is mixed up with the definition of cosine, so no amount of careful arithmetic would repair it.',
           concepts: Object.freeze([
             Object.freeze({ id: 'sine-y', label: 'sine is y coordinate', synonyms: Object.freeze(['sine is the y-coordinate', 'y coordinate', 'sin is y']) }),
             Object.freeze({ id: 'one-half', label: 'one half', synonyms: Object.freeze(['1/2', '0.5', 'one half']) })
@@ -752,8 +844,9 @@ export const REDPEN_CASES = Object.freeze([
         text: 'The same value must hold at 390° because the angle is larger and therefore stronger.',
         fault: Object.freeze({
           type: 'boundary-error',
+          acceptedTypes: Object.freeze(['logical-leap', 'conceptual-confusion']),
           correction: '390° is coterminal with 30°, so sin(390°) is indeed 1/2. The reason is periodicity; a larger angle is not stronger.',
-          explanation: 'The final equality is right for the wrong reason. Angle measure beyond one rotation wraps around the circle, a boundary behavior of periodic functions.',
+          explanation: 'The equality is right for the wrong reason. Angle measure beyond one rotation wraps around the circle, a boundary behavior of periodic functions.',
           concepts: Object.freeze([
             Object.freeze({ id: 'periodicity', label: 'periodicity', synonyms: Object.freeze(['periodicity', 'coterminal', 'wraps']) }),
             Object.freeze({ id: 'not-stronger', label: 'not stronger', synonyms: Object.freeze(['not because larger', 'not stronger', 'wrong reason']) })
@@ -817,6 +910,10 @@ export function validateCaseBank(cases = REDPEN_CASES) {
       if (!segment.label || !segment.text || !segment.kind) problems.push(`${caseData.id}/${segment.id} missing segment display fields`);
       if (segment.fault) {
         if (!segment.fault.type) problems.push(`${caseData.id}/${segment.id} missing fault type`);
+        const accepted = segment.fault.acceptedTypes;
+        if (accepted !== undefined && (!Array.isArray(accepted) || accepted.includes(segment.fault.type) || new Set(accepted).size !== accepted.length)) {
+          problems.push(`${caseData.id}/${segment.id} has invalid accepted types`);
+        }
         if (!segment.fault.correction) problems.push(`${caseData.id}/${segment.id} missing correction`);
         if (!segment.fault.explanation) problems.push(`${caseData.id}/${segment.id} missing explanation`);
         if (!Array.isArray(segment.fault.concepts) || segment.fault.concepts.length < 2) problems.push(`${caseData.id}/${segment.id} needs at least two correction concepts`);

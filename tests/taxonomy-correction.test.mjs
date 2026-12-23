@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ERROR_TYPES, ERROR_TYPE_IDS, errorTypeById, errorTypeIndex, isErrorTypeId } from '../src/taxonomy.js';
-import { normalizeCorrectionText, correctionWordCount, correctionConceptHit, evaluateCorrection } from '../src/correction.js';
+import { normalizeCorrectionText, correctionWordCount, correctionConceptHit, checkKeyConcepts, rubricTermsLabel } from '../src/correction.js';
 import { REDPEN_CASES } from '../src/cases.js';
 
 function faultBySegment(caseId, segmentId) {
@@ -19,13 +19,14 @@ function firstFault() {
   throw new Error('test fixture has no fault');
 }
 
-test('taxonomy contains the five promised error types in display order', () => {
+test('taxonomy contains the six error types in display order', () => {
   assert.deepEqual(ERROR_TYPE_IDS, [
     'sign-algebra',
     'unit-mismatch',
     'logical-leap',
     'citation-hallucination',
-    'boundary-error'
+    'boundary-error',
+    'conceptual-confusion'
   ]);
 });
 
@@ -56,7 +57,7 @@ test('errorTypeById resolves a valid type and rejects an unknown type', () => {
 
 test('errorTypeIndex follows taxonomy order and reports missing ids', () => {
   assert.equal(errorTypeIndex('sign-algebra'), 0);
-  assert.equal(errorTypeIndex('boundary-error'), 4);
+  assert.equal(errorTypeIndex('conceptual-confusion'), 5);
   assert.equal(errorTypeIndex('missing'), -1);
 });
 
@@ -104,13 +105,11 @@ test('natural language correction synonyms require word boundaries', () => {
   assert.equal(correctionConceptHit('The value is positively large.', concept), false);
 });
 
-test('an embedded numeral repair cannot earn a strong score for the wrong factors', () => {
+test('an embedded numeral does not count as the corrected factor', () => {
   const fault = faultBySegment('algebra-quadratic-audit', 'quad-03');
-  const wrong = evaluateCorrection('The factors are x-20 and x-30. Expanding them checks the repair.', fault);
-  const correct = evaluateCorrection('Use x-2 and x-3, then expand the factors to verify the repair.', fault);
-  assert.equal(wrong.missing.includes('correct factorization'), true);
-  assert.ok(wrong.score < 0.65, `wrong embedded-numeral correction scored ${wrong.score}`);
-  assert.ok(correct.score >= 0.9, `correct correction scored ${correct.score}`);
+  const matched = (text) => checkKeyConcepts(text, fault).items.filter((item) => item.matched).map((item) => item.id);
+  assert.deepEqual(matched('The factors are x-20 and x-30. Expanding them checks the repair.'), ['expansion-check']);
+  assert.deepEqual(matched('Use x-2 and x-3, then expand the factors.'), ['correct-factorization', 'expansion-check']);
 });
 
 test('regex punctuation in a correction synonym is matched literally', () => {
@@ -119,76 +118,52 @@ test('regex punctuation in a correction synonym is matched literally', () => {
   assert.equal(correctionConceptHit('The term x22 belongs here.', concept), false);
 });
 
-test('empty correction receives a zero empty verdict with every concept missing', () => {
+test('the checklist reports matched terms and carries no score or verdict', () => {
   const fault = firstFault();
-  const result = evaluateCorrection('', fault);
-  assert.equal(result.score, 0);
-  assert.equal(result.verdict, 'empty');
-  assert.equal(result.hits.length, 0);
-  assert.equal(result.missing.length, fault.concepts.length);
+  const result = checkKeyConcepts(fault.correction, fault);
+  assert.deepEqual(Object.keys(result).sort(), ['items', 'matchedCount', 'totalCount', 'wordCount']);
+  for (const item of result.items) assert.deepEqual(Object.keys(item).sort(), ['id', 'label', 'matched']);
+  assert.doesNotMatch(JSON.stringify(result), /strong|partial|thin|score/);
 });
 
-test('a fault without concepts is explicitly unscored', () => {
-  const result = evaluateCorrection('anything', { concepts: [] });
-  assert.equal(result.score, 0);
-  assert.equal(result.verdict, 'unscored');
-  assert.match(result.reason, /no deterministic correction rubric/);
-});
-
-test('denial language caps the correction score even when concepts appear', () => {
+test('an empty repair or a fault without concepts matches nothing', () => {
   const fault = firstFault();
-  const text = `Nothing wrong here, no error, though ${fault.concepts.map((concept) => concept.synonyms[0]).join(' ')}`;
-  const result = evaluateCorrection(text, fault);
-  assert.ok(result.score <= 0.2);
-  assert.match(result.reason, /denies/);
+  assert.equal(checkKeyConcepts('', fault).matchedCount, 0);
+  assert.equal(checkKeyConcepts(null, fault).totalCount, fault.concepts.length);
+  assert.deepEqual(checkKeyConcepts('anything', { concepts: [] }).items, []);
+  assert.equal(checkKeyConcepts('anything', null).totalCount, 0);
 });
 
-test('text with no rubric concept hit is capped as thin', () => {
-  const result = evaluateCorrection('The answer feels wrong and should be checked again carefully.', firstFault());
-  assert.ok(result.score <= 0.22);
-  assert.equal(result.verdict, 'thin');
+test('the known limit is real: a wrong repair can match every term and a right paraphrase can match none', () => {
+  const fault = faultBySegment('physics-projectile-audit', 'proj-05');
+  const wrong = checkKeyConcepts('Horizontal velocity cancels gravity because the vertical acceleration is weaker.', fault);
+  assert.equal(wrong.matchedCount, wrong.totalCount);
+  const paraphrase = checkKeyConcepts('Moving sideways has no effect on how quickly the ball drops.', fault);
+  assert.equal(paraphrase.matchedCount, 0);
 });
 
-test('a very compressed correction cannot score as a complete repair', () => {
-  const fault = firstFault();
-  const result = evaluateCorrection(fault.concepts[0].synonyms[0], fault);
-  assert.ok(result.score <= 0.58);
-  assert.match(result.reason, /compressed|compared/);
+test('rubric term counts read as plain counts', () => {
+  assert.equal(rubricTermsLabel(1, 2), '1 of 2');
+  assert.equal(rubricTermsLabel(0, 0), 'Not measured');
 });
 
-test('a negated correctness phrase is not mistaken for a denial', () => {
-  const fault = faultBySegment('algebra-quadratic-audit', 'quad-03');
-  const result = evaluateCorrection('This is not correct as written. Use x - 2 and x - 3, then expand them to check the signs.', fault);
-  assert.ok(result.score >= 0.8, `negated correction scored ${result.score}`);
-});
-
-test('partial concept coverage produces a deterministic middle score', () => {
-  const fault = firstFault();
-  const text = `${fault.concepts[0].synonyms[0]} is the key repair because the written step changes the meaning.`;
-  const first = evaluateCorrection(text, fault);
-  const second = evaluateCorrection(text, fault);
-  assert.deepEqual(first, second);
-  assert.ok(first.score > 0.2);
-  assert.ok(first.score < 1);
-});
-
-test('every reference correction satisfies its own deterministic rubric strongly', () => {
-  const weak = [];
+test('every reference repair contains its own key concepts', () => {
+  const incomplete = [];
   for (const caseData of REDPEN_CASES) {
     for (const segment of caseData.segments) {
       if (!segment.fault) continue;
-      const result = evaluateCorrection(segment.fault.correction, segment.fault);
-      if (result.score < 0.9) weak.push(`${caseData.id}/${segment.id}:${result.score}`);
+      const result = checkKeyConcepts(segment.fault.correction, segment.fault);
+      if (result.matchedCount < result.totalCount) incomplete.push(`${caseData.id}/${segment.id}`);
     }
   }
-  assert.deepEqual(weak, []);
+  assert.deepEqual(incomplete, []);
 });
 
-test('evaluateCorrection returns frozen result arrays and does not mutate the fault', () => {
+test('checkKeyConcepts returns frozen results and does not mutate the fault', () => {
   const fault = firstFault();
   const before = JSON.stringify(fault);
-  const result = evaluateCorrection(fault.correction, fault);
+  const result = checkKeyConcepts(fault.correction, fault);
   assert.equal(JSON.stringify(fault), before);
-  assert.equal(Object.isFrozen(result.hits), true);
-  assert.equal(Object.isFrozen(result.missing), true);
+  assert.equal(Object.isFrozen(result), true);
+  assert.equal(Object.isFrozen(result.items), true);
 });

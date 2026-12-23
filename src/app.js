@@ -1,6 +1,7 @@
 import { REDPEN_CASES, getCaseById, seededFaultSummary } from './cases.js';
 import { ERROR_TYPES, errorTypeById } from './taxonomy.js';
-import { evaluateCaseAttempt, evaluatePortfolio, nextPracticeRecommendation, annotationOutcome, caughtFaultLabel, clampConfidence, finishNeedsConfirmation, latestLockedAnnotation, blindSpotCaughtLabel, unfinishedCatchLabel, unfinishedMarksLabel } from './scoring.js';
+import { evaluateCaseAttempt, evaluatePortfolio, nextPracticeRecommendation, annotationOutcome, caughtFaultLabel, clampConfidence, finishNeedsConfirmation, latestLockedAnnotation, blindSpotCaughtLabel, unfinishedCatchLabel, unfinishedMarksLabel, countLabel } from './scoring.js';
+import { rubricTermsLabel } from './correction.js';
 import { radarPolygonPoints, radarRingPoints, radarAxisLines, radarPoint, blindSpotSummary } from './radar.js';
 import { loadProgressFromStorage, saveProgressToStorage, REDPEN_STORAGE_KEY } from './storage.js';
 import { buildCsvReport, buildJsonReport, buildMarkdownReport, exportFileNames } from './exporters.js';
@@ -76,7 +77,7 @@ function updateStorageState() {
     dom.storageState.textContent = 'Local storage is unavailable in this browser context. This session still works, but evidence will not persist.';
     return;
   }
-  dom.storageState.textContent = `${state.progress.annotations.length} local annotations stored in this browser. No evidence is transmitted.`;
+  dom.storageState.textContent = `${countLabel(state.progress.annotations.length, 'local annotation', 'local annotations')} stored in this browser. No evidence is transmitted.`;
 }
 
 function persistProgress() {
@@ -120,7 +121,7 @@ function setText(element, value) {
   element.textContent = value;
 }
 
-// A rate that needs the answer key of a case is null until a case is revealed.
+// A rate is null while there is nothing to measure it on, or while its answer key is hidden.
 function rateLabel(value) {
   return value === null ? 'Not measured' : `${value}%`;
 }
@@ -142,10 +143,10 @@ function makeButton(className, text, onClick, attributes = {}) {
 function initialize() {
   for (const id of [
     'theme-toggle', 'demo-button', 'export-json', 'export-csv', 'export-markdown', 'reset-progress',
-    'case-list', 'storage-state', 'case-title', 'case-meta', 'case-prompt', 'source-packet', 'fault-distribution',
+    'case-list', 'storage-state', 'case-title', 'case-meta', 'case-prompt', 'case-code', 'source-packet', 'fault-distribution',
     'segments', 'finish-case', 'finish-confirm', 'finish-confirm-accept', 'finish-confirm-cancel',
     'grader-content', 'feedback-panel', 'demo-banner', 'demo-note', 'return-student',
-    'score-overall', 'score-precision', 'score-recall', 'score-type', 'score-correction', 'score-calibration',
+    'score-overall', 'score-precision', 'score-recall', 'score-type', 'score-terms', 'score-calibration',
     'score-false-alarm', 'radar-chart', 'radar-summary', 'type-table-body', 'type-table-note', 'case-results', 'recommendation',
     'evidence-mode', 'live-region', 'sw-state'
   ]) {
@@ -274,6 +275,8 @@ function renderCase() {
   dom.caseTitle.setAttribute('tabindex', '-1');
   setText(dom.caseMeta, `${caseData.subject} · ${caseData.difficulty} · about ${caseData.estimatedMinutes} minutes`);
   setText(dom.casePrompt, caseData.prompt);
+  dom.caseCode.hidden = !caseData.code;
+  setText(dom.caseCode.firstElementChild, caseData.code || '');
   renderSourcePacket(caseData);
   renderFaultDistribution(caseData);
   renderFinishPrompt(caseData);
@@ -296,13 +299,13 @@ function renderFaultDistribution(caseData) {
   if (!summary.revealed) {
     const hidden = document.createElement('p');
     hidden.className = 'distribution-hidden';
-    hidden.textContent = 'The number and types of seeded faults stay hidden until you finish this case.';
+    hidden.textContent = 'The number and types of seeded faults stay hidden until you finish this case. An answer can have no fault at all.';
     dom.faultDistribution.appendChild(hidden);
     return;
   }
   const total = document.createElement('span');
   total.className = 'distribution-total';
-  total.textContent = `${summary.total} seeded faults`;
+  total.textContent = summary.total ? countLabel(summary.total, 'seeded fault', 'seeded faults') : 'No seeded faults. Every step is correct.';
   dom.faultDistribution.appendChild(total);
   for (const type of ERROR_TYPES) {
     const seeded = summary.types.find((entry) => entry.typeId === type.id);
@@ -337,7 +340,7 @@ function segmentStatus(caseData, segment) {
     if (!outcome.detectionCorrect) return 'false-alarm';
     return outcome.typeCorrect ? 'correct' : 'wrong-type';
   }
-  if (revealed && segment.fault) return 'missed';
+  if (revealed) return segment.fault ? 'missed' : 'clean';
   return 'unmarked';
 }
 
@@ -347,6 +350,7 @@ function statusLabel(status) {
     'wrong-type': 'type needs repair',
     'false-alarm': 'false alarm',
     missed: 'missed fault',
+    clean: 'clean step',
     unmarked: 'ungraded'
   }[status] || 'ungraded';
 }
@@ -397,7 +401,7 @@ function renderSegments(caseData) {
       const outcome = annotationOutcome(caseData, annotation);
       const verdict = outcome.detectionCorrect
         ? outcome.typeCorrect
-          ? 'Correct location and type.'
+          ? outcome.typeIsPrimary ? 'Correct location and type.' : `Correct location. Accepted type, with ${outcome.expectedTypeName} as the primary label.`
           : `Correct location. Expected ${outcome.expectedTypeName}.`
         : 'This step is clean, so the mark is a false alarm.';
       note.innerHTML = `<strong>${escapeHtml(type ? type.shortName : 'Unknown type')}</strong><span>${escapeHtml(verdict)}</span><em>${escapeHtml(annotation.correction || 'No correction written')}</em>`;
@@ -412,7 +416,7 @@ function renderSegments(caseData) {
     if (index === 0 && latestEvaluation.markedCount === 0) {
       const hint = document.createElement('p');
       hint.className = 'first-run-hint';
-      hint.textContent = 'Read the answer as a skeptic. Select the exact step you would mark, choose the error type, write the correction, then submit the annotation.';
+      hint.textContent = 'Read the answer as a skeptic. Select the exact step you would mark, choose the error type, write the correction, then submit the annotation. If every step holds up, finish the case without marks.';
       card.appendChild(hint);
     }
     dom.segments.appendChild(card);
@@ -452,7 +456,7 @@ function renderGraderPanel() {
   if (!segment) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
-    empty.innerHTML = '<strong>No step selected</strong><p>Select a line in the answer. Your red pen always attaches to exact evidence, never to a vague impression.</p><p>Keyboard support includes Tab, Enter, arrow movement through steps, Alt plus 1 to 5 for error type, and Control plus Enter to submit.</p>';
+    empty.innerHTML = `<strong>No step selected</strong><p>Select a line in the answer. Your red pen always attaches to exact evidence, never to a vague impression.</p><p>Keyboard support includes Tab, Enter, arrow movement through steps, Alt plus 1 to ${ERROR_TYPES.length} for error type, and Control plus Enter to submit.</p>`;
     dom.graderContent.appendChild(empty);
     renderFeedback();
     return;
@@ -712,33 +716,53 @@ function renderFeedback() {
   const detail = document.createElement('p');
   if (outcome.detectionCorrect) {
     detail.textContent = outcome.typeCorrect
-      ? `The error type is also correct. Expected ${outcome.expectedTypeName}.`
+      ? outcome.typeIsPrimary
+        ? `The error type is also correct. Expected ${outcome.expectedTypeName}.`
+        : `${outcome.chosenTypeName} is a defensible label for this step and earns full type credit. The primary label is ${outcome.expectedTypeName}.`
       : `The step is faulty, but the type is ${outcome.expectedTypeName}, not ${outcome.chosenTypeName}.`;
   } else {
     detail.textContent = 'This step is clean in the seeded answer. False alarms lower precision even when the skepticism is useful.';
   }
   card.append(title, detail);
-  if (outcome.correction) {
-    const score = document.createElement('p');
-    score.className = 'correction-score';
-    score.textContent = `Correction rubric ${Math.round(outcome.correction.score * 100)}%. ${outcome.correction.reason}`;
-    card.appendChild(score);
-    if (outcome.correction.missing.length) {
-      const missing = document.createElement('p');
-      missing.className = 'missing-concepts';
-      missing.textContent = `Missing rubric concepts include ${outcome.correction.missing.join(', ')}.`;
-      card.appendChild(missing);
-    }
-    const expert = document.createElement('details');
-    expert.className = 'expert-repair';
-    const summary = document.createElement('summary');
-    summary.textContent = 'Compare with the reference repair';
-    const body = document.createElement('p');
-    body.textContent = outcome.segment.fault.correction;
-    expert.append(summary, body);
-    card.appendChild(expert);
+  if (outcome.conceptCheck) {
+    card.append(conceptChecklist(outcome.conceptCheck), referenceRepair(outcome.segment.fault.correction));
   }
   dom.feedbackPanel.appendChild(card);
+}
+
+// A word search is evidence about vocabulary, not about meaning, so it is shown as a list the
+// student reads next to the reference repair and never as a grade.
+function conceptChecklist(check) {
+  const section = document.createElement('div');
+  section.className = 'concept-checklist';
+  const title = document.createElement('strong');
+  title.textContent = 'Key Concept Checklist (rubric terms matched)';
+  const count = document.createElement('p');
+  count.className = 'concept-count';
+  count.textContent = `${rubricTermsLabel(check.matchedCount, check.totalCount)} rubric terms matched. Not scored.`;
+  const list = document.createElement('ul');
+  for (const item of check.items) {
+    const row = document.createElement('li');
+    row.className = item.matched ? 'concept-matched' : 'concept-unmatched';
+    row.textContent = `${item.matched ? 'Matched' : 'Not matched'}: ${item.label}`;
+    list.appendChild(row);
+  }
+  const note = document.createElement('p');
+  note.className = 'concept-note';
+  note.textContent = 'Keyword overlap cannot judge whether an explanation is correct. A wrong repair can match every term and a right one can match none. Check your meaning against the reference repair.';
+  section.append(title, count, list, note);
+  return section;
+}
+
+function referenceRepair(text) {
+  const reference = document.createElement('div');
+  reference.className = 'expert-repair';
+  const title = document.createElement('strong');
+  title.textContent = 'Reference Repair';
+  const body = document.createElement('p');
+  body.textContent = text;
+  reference.append(title, body);
+  return reference;
 }
 
 // Revealing a case is a one way step for that case, so Finish does nothing once it is revealed.
@@ -752,7 +776,7 @@ function requestFinishCase() {
   if (state.finishPromptCaseId !== caseData.id) {
     state.finishPromptCaseId = caseData.id;
     renderFinishPrompt(caseData);
-    announce('This case has no marks yet. Confirm to finish with a zero score, or keep grading.');
+    announce('This case has no marks yet. Confirm that every step is correct, or keep grading.');
   }
   dom.finishConfirmCancel.focus();
 }
@@ -771,7 +795,10 @@ function finishActiveCase() {
   const evaluation = evaluateCaseAttempt(caseData, activeAnnotations());
   state.finishPromptCaseId = null;
   renderAll();
-  announce(`Case review complete. Score ${evaluation.overall} percent. ${evaluation.missedFaults} missed faults are now revealed.`);
+  const outcome = evaluation.faultCount === 0
+    ? 'This case had no seeded faults.'
+    : `${countLabel(evaluation.missedFaults, 'missed fault is', 'missed faults are')} now revealed.`;
+  announce(`Case review complete. Score ${evaluation.overall} percent. ${outcome}`);
   // Finish is disabled once the case is revealed, so focus moves to the answers that were revealed.
   dom.faultDistribution.focus({ preventScroll: true });
   dom.caseResults.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
@@ -784,11 +811,11 @@ function renderDashboard() {
     ? 'Judge demo evidence. These annotations stay separate from your stored student evidence.'
     : 'Student evidence stored locally in this browser.';
   setText(dom.scoreOverall, rateLabel(portfolio.overall));
-  setText(dom.scorePrecision, `${portfolio.precision}%`);
+  setText(dom.scorePrecision, rateLabel(portfolio.precision));
   setText(dom.scoreRecall, rateLabel(portfolio.recall));
-  setText(dom.scoreType, `${portfolio.typeAccuracy}%`);
-  setText(dom.scoreCorrection, `${portfolio.correctionMean}%`);
-  setText(dom.scoreCalibration, `${portfolio.calibrationScore}%`);
+  setText(dom.scoreType, rateLabel(portfolio.typeAccuracy));
+  setText(dom.scoreTerms, rubricTermsLabel(portfolio.rubricTermsMatched, portfolio.rubricTermsTotal));
+  setText(dom.scoreCalibration, rateLabel(portfolio.calibrationScore));
   setText(dom.scoreFalseAlarm, rateLabel(portfolio.falseAlarmRate === null ? null : Math.round((100 - portfolio.falseAlarmRate) * 10) / 10));
   renderRadar(portfolio.blindSpots, portfolio.unfinished);
   renderTypeTable(portfolio);
@@ -808,7 +835,11 @@ function renderRadar(spots, unfinished) {
   const labels = spots.map((spot, index) => {
     const point = radarPoint(cx, cy, radius + 24, index, spots.length);
     const anchor = point.x < cx - 15 ? 'end' : point.x > cx + 15 ? 'start' : 'middle';
-    return `<text class="radar-label" x="${point.x}" y="${point.y}" text-anchor="${anchor}">${escapeHtml(spot.name)}</text>`;
+    // A long label beside the chart breaks onto a second line, because one line runs past the card.
+    const split = anchor !== 'middle' && spot.name.length > 14 ? spot.name.lastIndexOf(' ') : -1;
+    const lines = split > 0 ? [spot.name.slice(0, split), spot.name.slice(split + 1)] : [spot.name];
+    const text = lines.map((line, row) => `<tspan x="${point.x}" dy="${row ? '1.15em' : 0}">${escapeHtml(line)}</tspan>`).join(' ');
+    return `<text class="radar-label" x="${point.x}" y="${point.y}" text-anchor="${anchor}">${text}</text>`;
   }).join('');
   const dots = spots.map((spot, index) => {
     const value = values[index];
@@ -875,7 +906,7 @@ function renderCaseResults(portfolio) {
     const title = document.createElement('strong');
     title.textContent = evaluation.title;
     const detail = document.createElement('span');
-    detail.textContent = `${caughtFaultLabel(evaluation, caseIsRevealed(evaluation.caseId))} · ${evaluation.falsePositives} false alarms · ${evaluation.wrongType} wrong type marks`;
+    detail.textContent = `${caughtFaultLabel(evaluation, caseIsRevealed(evaluation.caseId))} · ${countLabel(evaluation.falsePositives, 'false alarm', 'false alarms')} · ${countLabel(evaluation.wrongType, 'wrong type mark', 'wrong type marks')}`;
     const meter = document.createElement('div');
     meter.className = 'result-meter';
     const measured = caseIsRevealed(evaluation.caseId) && evaluation.overall !== null;
@@ -1053,7 +1084,7 @@ document.addEventListener('keydown', (event) => {
     ? event.target.closest('textarea, select, input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], [contenteditable="true"]')
     : null;
   if (editable) return;
-  const digit = /^(?:Digit|Numpad)([1-5])$/.exec(event.code || '');
+  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code || '');
   if (!digit) return;
   const index = Number(digit[1]) - 1;
   if (index >= ERROR_TYPES.length) return;

@@ -148,14 +148,15 @@ test('createDemoAnnotations creates one annotation per scripted action', () => {
   assert.deepEqual(annotations.map((item) => item.segmentId), ['proj-03', 'proj-05', 'proj-02', 'proj-07']);
 });
 
-test('demo corrections strongly satisfy the rubric for every true faulty segment', () => {
+test('demo corrections contain every rubric term for the true faulty segments', () => {
   const caseData = getCaseById(JUDGE_DEMO_SCRIPT.caseId);
   const annotations = createDemoAnnotations();
   for (const annotation of annotations) {
     const segment = caseData.segments.find((item) => item.id === annotation.segmentId);
     if (!segment.fault) continue;
     const evaluation = evaluateCaseAttempt(caseData, [annotation]);
-    assert.ok(evaluation.correctionResults[0].result.score >= 0.8, annotation.segmentId);
+    assert.equal(evaluation.rubricTermsMatched, evaluation.rubricTermsTotal, annotation.segmentId);
+    assert.ok(evaluation.rubricTermsTotal >= 2, annotation.segmentId);
   }
 });
 

@@ -11,7 +11,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="./assets/brand.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=2026-12-20-16">
+  <link rel="stylesheet" href="./styles.css?v=2026-12-22-17">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to grading workspace</a>
@@ -58,13 +58,14 @@
         </div>
         <div class="finish-confirm" id="finish-confirm" role="group" aria-labelledby="finish-confirm-title" aria-describedby="finish-confirm-text" hidden>
           <strong id="finish-confirm-title">Finish this case with no marks?</strong>
-          <p id="finish-confirm-text">Nothing in this case is marked yet. Finishing now locks it with a score of zero and reveals every seeded fault. Later marks in this case will not be scored.</p>
+          <p id="finish-confirm-text">Finishing now records your verdict that every step is correct. That is the perfect answer when the case has no seeded fault, and it scores zero when the case has any. The case then locks and later marks are not scored.</p>
           <div class="form-actions">
             <button class="button secondary-action" type="button" id="finish-confirm-cancel">Keep grading</button>
             <button class="button danger-action" type="button" id="finish-confirm-accept">Finish with no marks</button>
           </div>
         </div>
         <p class="case-prompt" id="case-prompt"></p>
+        <pre class="case-code" id="case-code" role="region" aria-label="Code for this case" tabindex="0" hidden><code></code></pre>
         <details class="source-details" open>
           <summary>Source packet</summary>
           <div class="source-packet" id="source-packet"></div>
@@ -96,33 +97,36 @@
           </article>
           <article class="score-card">
             <span>Precision</span>
-            <strong id="score-precision">0%</strong>
+            <strong id="score-precision">Not measured</strong>
           </article>
           <article class="score-card">
             <span>Recall</span>
-            <strong id="score-recall">0%</strong>
+            <strong id="score-recall">Not measured</strong>
           </article>
           <article class="score-card">
             <span>Type accuracy</span>
-            <strong id="score-type">0%</strong>
-          </article>
-          <article class="score-card">
-            <span>Correction rubric</span>
-            <strong id="score-correction">0%</strong>
+            <strong id="score-type">Not measured</strong>
           </article>
           <article class="score-card">
             <span>Confidence calibration</span>
-            <strong id="score-calibration">0%</strong>
+            <strong id="score-calibration">Not measured</strong>
           </article>
           <article class="score-card">
             <span>False-alarm avoidance</span>
-            <strong id="score-false-alarm">0%</strong>
+            <strong id="score-false-alarm">Not measured</strong>
+          </article>
+          <article class="score-card unscored-card">
+            <span>Rubric terms matched, not scored</span>
+            <strong id="score-terms">Not measured</strong>
           </article>
         </div>
 
         <details class="score-method">
           <summary>How the calibration score is built</summary>
-          <p>The deterministic score combines detection F1 at 35 percent, coverage-weighted error type accuracy at 20 percent, coverage-weighted correction quality at 20 percent, per-annotation confidence calibration at 15 percent, and false-alarm avoidance at 10 percent. Precision, type accuracy, correction quality, and confidence calibration are pooled across annotated or finished cases with their natural denominators rather than averaged case by case. Recall and false-alarm avoidance are pooled across revealed cases only, because they divide by the seeded fault count and the clean step count, which stay hidden until a case is revealed. The overall calibration score is measured from revealed cases only for the same reason. While no case is revealed it reads Not measured, and a case in progress hides its case score until its answers are revealed. Coverage weighting means one careful catch cannot hide many missed faults. Confidence uses per-annotation squared error, so opposite confidence mistakes cannot cancel each other. An annotation locks when feedback is released, and a case locks when answers are revealed, keeping the report tied to unaided first attempts. Every component is shown separately above.</p>
+          <p>The score has three parts. Detection F1 counts for 50 percent and balances the faults you caught against the marks you made, so a false alarm costs points. Error type accuracy counts for 30 percent and confidence calibration for 20 percent, and both are multiplied by recall so one sure catch cannot hide missed faults. Some steps accept a second defensible error type for full credit.</p>
+          <p>A case with no seeded fault is scored on restraint. Finishing it without marks earns 100 percent, and every false alarm lowers the score. When several cases are pooled, a clean case changes the score only through its false alarms.</p>
+          <p>Your written repair is not part of the score. The Key Concept Checklist only searches for rubric terms, and keyword overlap cannot judge whether an explanation is correct. Compare each repair with the reference repair yourself.</p>
+          <p>The overall score, recall, and false-alarm avoidance count revealed cases only, because they depend on answer-key totals that stay hidden until a case is revealed. Precision, type accuracy, and confidence calibration pool every mark you have made. Calibration uses the squared error of each mark, so opposite confidence mistakes cannot cancel. Marks lock when feedback appears and a case locks when it is revealed.</p>
         </details>
 
         <div class="analysis-grid">
@@ -174,6 +178,6 @@
   <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
   <noscript><p class="noscript-warning">Redpen needs JavaScript because the grading, scoring, offline evidence, and export logic run locally in the browser.</p></noscript>
 
-  <script src="./src/boot.js?v=2026-12-20-16"></script>
+  <script src="./src/boot.js?v=2026-12-22-17"></script>
 </body>
 </html>

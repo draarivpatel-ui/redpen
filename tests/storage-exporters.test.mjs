@@ -155,10 +155,10 @@ test('escapeCsvCell quotes commas, quotes, and line breaks according to CSV rule
 test('CSV export contains the promised header and annotation detail rows', () => {
   const csv = buildCsvReport(REDPEN_CASES, [validAnnotation()]);
   const lines = csv.trimEnd().split('\n');
-  assert.equal(lines[0], 'record_type,case_id,case_title,subject,segment_id,segment_label,chosen_type,expected_type,detection,type_result,correction_score,confidence,source,timestamp,correction');
+  assert.equal(lines[0], 'record_type,case_id,case_title,subject,segment_id,segment_label,chosen_type,expected_type,detection,type_result,rubric_terms_matched,rubric_terms_listed,confidence,source,timestamp,correction');
   assert.equal(lines.length, 2);
   assert.match(lines[1], /algebra-quadratic-audit/);
-  assert.match(lines[1], /correct detection/);
+  assert.match(lines[1], /,correct detection,correct type,2,2,87,/);
 });
 
 test('CSV export represents a completed zero-mark grading pass as case evidence', () => {
@@ -183,7 +183,7 @@ test('CSV export protects correction text that starts with a spreadsheet formula
 test('JSON export parses back into the versioned report schema with summary counts', () => {
   const progress = normalizeProgressRecord({ annotations: [validAnnotation()] }, REDPEN_CASES);
   const report = JSON.parse(buildJsonReport(REDPEN_CASES, progress, '2026-01-03T00:00:00.000Z'));
-  assert.equal(report.schema, 'redpen-report/v1');
+  assert.equal(report.schema, 'redpen-report/v2');
   assert.equal(report.generatedAt, '2026-01-03T00:00:00.000Z');
   assert.equal(report.summary.attemptedCases, 1);
   assert.equal(report.annotations.length, 1);
@@ -204,10 +204,10 @@ test('JSON export includes completed zero-mark cases in case evidence', () => {
   assert.equal(report.cases[0].recall, 0);
 });
 
-test('JSON export includes blind spots for all five error types', () => {
+test('JSON export includes blind spots for all six error types', () => {
   const progress = normalizeProgressRecord({ annotations: [validAnnotation()] }, REDPEN_CASES);
   const report = JSON.parse(buildJsonReport(REDPEN_CASES, progress));
-  assert.equal(report.blindSpots.length, 5);
+  assert.equal(report.blindSpots.length, 6);
 });
 
 test('Markdown export includes calibration, blind spot, case, annotation, and AI use sections', () => {
@@ -254,4 +254,34 @@ test('export filenames are sanitized while preserving the requested report kinds
 test('typeNameForExport resolves canonical and unknown type ids', () => {
   assert.equal(typeNameForExport('citation-hallucination'), 'Citation hallucination');
   assert.equal(typeNameForExport('unknown'), 'Unknown type');
+});
+
+test('no export presents the keyword search as a correctness score', () => {
+  const progress = normalizeProgressRecord({ annotations: [validAnnotation()], completedCases: { 'algebra-quadratic-audit': '2026-01-02T00:00:00Z' } }, REDPEN_CASES);
+  const json = buildJsonReport(REDPEN_CASES, progress);
+  const markdown = buildMarkdownReport(REDPEN_CASES, progress);
+  const csv = buildCsvReport(REDPEN_CASES, progress.annotations, progress.completedCases);
+  for (const text of [json, markdown, csv]) assert.doesNotMatch(text, /correction[ _]?(?:score|mean|rubric)/i);
+  const report = JSON.parse(json);
+  assert.equal(report.summary.rubricTermsMatched, 2);
+  assert.equal(report.summary.rubricTermsTotal, 2);
+  assert.match(report.scoring, /not scored/);
+  assert.ok(markdown.includes('| Rubric terms matched, not scored | 2 of 2 |'));
+});
+
+test('exports report a restrained pass on a clean case as a full score with unmeasured rates', () => {
+  const completedCases = { 'probability-screening-audit': '2026-01-02T00:00:00Z' };
+  const progress = normalizeProgressRecord({ annotations: [], completedCases }, REDPEN_CASES);
+  const report = JSON.parse(buildJsonReport(REDPEN_CASES, progress));
+  assert.equal(report.summary.overall, 100);
+  assert.equal(report.summary.recall, null);
+  assert.equal(report.summary.precision, null);
+  const markdown = buildMarkdownReport(REDPEN_CASES, progress);
+  assert.ok(markdown.includes('| Screening test audit | 100% | not measured | not measured | not measured | not measured | yes |'));
+  assert.doesNotMatch(markdown, /null|NaN/);
+});
+
+test('exports name an accepted secondary type as such', () => {
+  const mark = validAnnotation({ caseId: 'geometry-radians-audit', segmentId: 'geom-04', type: 'sign-algebra' });
+  assert.match(buildCsvReport(REDPEN_CASES, [mark]), /,correct detection,accepted secondary type,/);
 });

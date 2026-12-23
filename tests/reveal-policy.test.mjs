@@ -149,9 +149,9 @@ test('locked feedback is recomputed from an annotation that survived a storage r
   const afterReload = annotationOutcome(quadratic, restored);
   assert.equal(afterReload.detectionCorrect, true);
   assert.equal(afterReload.typeCorrect, true);
-  assert.equal(afterReload.correction.score, atSubmit.correction.score);
-  assert.equal(afterReload.correction.score, 1);
-  assert.deepEqual(afterReload.correction.missing, []);
+  assert.deepEqual(afterReload.conceptCheck, atSubmit.conceptCheck);
+  assert.equal(afterReload.conceptCheck.matchedCount, 2);
+  assert.equal(afterReload.conceptCheck.totalCount, 2);
   assert.equal(afterReload.segment.fault.correction, quadratic.segments.find((segment) => segment.id === 'quad-03').fault.correction);
 });
 
@@ -164,7 +164,7 @@ test('a false alarm stored before a reload still reports its warning feedback', 
   const restored = latestLockedAnnotation(quadratic, loadProgressFromStorage(storage, REDPEN_CASES, REDPEN_STORAGE_KEY).annotations);
   const outcome = annotationOutcome(quadratic, restored);
   assert.equal(outcome.detectionCorrect, false);
-  assert.equal(outcome.correction, null);
+  assert.equal(outcome.conceptCheck, null);
   assert.equal(outcome.chosenTypeName, 'Boundary error');
 });
 
@@ -193,7 +193,7 @@ test('one correct mark in a case still in progress reports no seeded total and n
   assert.equal(portfolio.blindSpots.find((spot) => spot.id === 'sign-algebra').unfinishedCaught, 1);
   assert.deepEqual(
     portfolio.blindSpots.map((spot) => blindSpotCaughtLabel(spot)),
-    ['1 catch in an unfinished case', 'untested', 'untested', 'untested', 'untested']
+    ['1 catch in an unfinished case', 'untested', 'untested', 'untested', 'untested', 'untested']
   );
   assert.doesNotMatch(blindSpotSummary(portfolio.blindSpots), /percent/);
   assert.equal(unfinishedCatchLabel(portfolio.unfinished), '1 catch in 1 unfinished case is waiting to be counted.');
@@ -329,7 +329,7 @@ test('revealed and unfinished cases are counted separately until the unfinished 
   assert.equal(byType['boundary-error'].falseFlags, 0);
   assert.deepEqual(
     mixed.blindSpots.map((spot) => blindSpotCaughtLabel(spot)),
-    ['1/2', '1 catch in an unfinished case', '0/1', 'untested', 'untested']
+    ['1/2', '1 catch in an unfinished case', '0/1', 'untested', 'untested', 'untested']
   );
   const settled = evaluatePortfolio(REDPEN_CASES, marks, { ...QUADRATIC_REVEALED, [PHYSICS]: '2026-01-03T00:00:00.000Z' });
   assert.equal(settled.unfinishedCases, 0);
@@ -364,7 +364,7 @@ test('false alarms and wrong type marks are counted for revealed cases and for u
   assert.deepEqual(settled.unfinished, { cases: 0, caught: 0, wrongType: 0, falseFlags: 0 });
 });
 
-test('precision, type accuracy, correction quality, and confidence calibration still pool unfinished cases', () => {
+test('precision, type accuracy, rubric terms, and confidence calibration still pool unfinished cases', () => {
   const portfolio = evaluatePortfolio(REDPEN_CASES, [
     annotation(QUADRATIC, 'quad-03', 'sign-algebra', 90, 0),
     annotation(PHYSICS, 'proj-02', 'boundary-error', 40, 1)
@@ -373,7 +373,8 @@ test('precision, type accuracy, correction quality, and confidence calibration s
   assert.equal(portfolio.unfinishedCases, 2);
   assert.equal(portfolio.precision, 50);
   assert.equal(portfolio.typeAccuracy, 100);
-  assert.equal(portfolio.correctionMean, 100);
+  assert.equal(portfolio.rubricTermsMatched, 2);
+  assert.equal(portfolio.rubricTermsTotal, 2);
   assert.equal(portfolio.calibrationScore, 91.5);
 });
 
@@ -396,16 +397,18 @@ test('the recommendation does not read the answer key of a case still in progres
   assert.equal(inProgress.kind, 'new-case');
   for (const name of typeNames) assert.equal(inProgress.message.includes(name), false, name);
 
-  // Citation hallucination is measured weak by a revealed case. The only other case that
-  // seeds it has been started, so nothing may be said about what it still holds.
+  // Citation hallucination is measured weak by a revealed case. Every other case that seeds it
+  // has been started, so nothing may be said about what those cases still hold.
   const marks = [
-    annotation('writing-civic-passage-audit', 'civic-01', 'boundary-error', 80, 0),
-    annotation('writing-lab-report-audit', 'labwrite-01', 'boundary-error', 80, 1)
+    annotation('writing-crossing-passage-audit', 'civic-01', 'boundary-error', 80, 0),
+    annotation('writing-crossing-passage-audit', 'civic-05', 'logical-leap', 80, 3),
+    annotation('statistics-sleep-survey-audit', 'stat-03', 'boundary-error', 80, 1),
+    annotation('writing-lab-report-audit', 'labwrite-01', 'boundary-error', 80, 2)
   ];
-  const recommendation = nextPracticeRecommendation(REDPEN_CASES, marks, { 'writing-civic-passage-audit': '2026-01-02T00:00:00.000Z' });
+  const recommendation = nextPracticeRecommendation(REDPEN_CASES, marks, { 'writing-crossing-passage-audit': '2026-01-02T00:00:00.000Z' });
   assert.equal(recommendation.kind, 'review');
   assert.equal(recommendation.type, 'citation-hallucination');
-  assert.equal(recommendation.caseId, 'writing-lab-report-audit');
+  assert.equal(recommendation.caseId, 'statistics-sleep-survey-audit');
   assert.doesNotMatch(recommendation.message, /uncaught evidence|every case seeding it has revealed/);
 });
 
@@ -488,8 +491,8 @@ test('the Markdown export shows no seeded total for a case still in progress', (
   assert.ok(lines.includes('| Error-Catch Calibration | not measured |'));
   const blindSpotHeader = lines.indexOf('| Error type | Caught | Seeded in revealed cases | Catch rate | Wrong type marks | False alarms |');
   assert.notEqual(blindSpotHeader, -1);
-  const rows = lines.slice(blindSpotHeader + 2, blindSpotHeader + 7);
-  assert.equal(rows.length, 5);
+  const rows = lines.slice(blindSpotHeader + 2, blindSpotHeader + 8);
+  assert.equal(rows.length, 6);
   for (const row of rows) {
     const [type, caught, seeded, catchRate, wrongType, falseFlags] = cells(row);
     assert.equal(seeded, '0', type);
@@ -500,7 +503,7 @@ test('the Markdown export shows no seeded total for a case still in progress', (
   }
   assert.ok(rows[0].includes('1 catch in an unfinished case'));
   assert.ok(lines.includes('Not counted yet, in 1 unfinished case: 1 catch, 0 wrong-type marks, 0 false flags. They are added when each case is revealed.'));
-  const caseHeader = lines.indexOf('| Case | Score | Precision | Recall | Type accuracy | Correction mean | Pass finished |');
+  const caseHeader = lines.indexOf('| Case | Score | Precision | Recall | Type accuracy | Rubric terms matched | Pass finished |');
   assert.notEqual(caseHeader, -1);
   const caseCells = cells(lines[caseHeader + 2]);
   assert.equal(caseCells[1], 'not measured');
@@ -520,4 +523,24 @@ test('the CSV export describes only the marks made and carries no seeded totals'
   // Each row repeats only the feedback that was already given for that mark.
   assert.match(lines[1], /,correct detection,correct type,/);
   assert.match(lines[2], /,false alarm,not applicable,/);
+});
+
+test('a clean case still in progress looks the same as any other unmarked or marked case', () => {
+  const CLEAN = 'probability-screening-audit';
+  const mark = [annotation(CLEAN, 'screen-05', 'logical-leap', 80, 0)];
+  const portfolio = evaluatePortfolio(REDPEN_CASES, mark);
+  const other = evaluatePortfolio(REDPEN_CASES, [annotation(PHYSICS, 'proj-02', 'logical-leap', 80, 0)]);
+  const strip = (report) => ({ ...report, caseScores: report.caseScores.map((row) => row.overall) });
+  assert.deepEqual(strip(answerKeyReport(portfolio)), strip(answerKeyReport(other)));
+  assert.equal(finishNeedsConfirmation(getCaseById(CLEAN), []), true);
+});
+
+test('stored marks for a case whose answer key changed are dropped instead of rescored', () => {
+  const stored = {
+    annotations: [{ ...annotation(QUADRATIC, 'quad-03', 'sign-algebra') }, { ...annotation(QUADRATIC, 'quad-03', 'sign-algebra'), caseId: 'calculus-optimization-audit', segmentId: 'opt-04' }],
+    completedCases: { 'calculus-optimization-audit': '2026-01-02T00:00:00.000Z', ...QUADRATIC_REVEALED }
+  };
+  const progress = normalizeProgressRecord(stored, REDPEN_CASES);
+  assert.deepEqual(progress.annotations.map((item) => item.caseId), [QUADRATIC]);
+  assert.deepEqual(Object.keys(progress.completedCases), [QUADRATIC]);
 });

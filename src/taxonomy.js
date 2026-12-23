@@ -38,6 +38,14 @@ export const ERROR_TYPES = Object.freeze([
     color: '#38618f',
     description: 'An endpoint, edge case, domain restriction, inclusive bound, or initial condition is handled incorrectly.',
     studentCue: 'Test the first case, last case, excluded value, and limiting condition.'
+  }),
+  Object.freeze({
+    id: 'conceptual-confusion',
+    shortName: 'Conceptual confusion',
+    name: 'Conceptual confusion',
+    color: '#7a6a1f',
+    description: 'A definition, role, or model is mixed up, so the step describes the wrong idea even when its arithmetic is fine.',
+    studentCue: 'State the definition or model in your own words and check that the step uses that one.'
   })
 ]);
 
@@ -53,4 +61,11 @@ export function errorTypeById(id) {
 
 export function errorTypeIndex(id) {
   return ERROR_TYPE_IDS.indexOf(id);
+}
+
+// A fault has one primary type and may accept other types a careful grader could defend. Every
+// comparison between a chosen type and a fault goes through here.
+export function faultAcceptsType(fault, typeId) {
+  if (!fault) return false;
+  return fault.type === typeId || (fault.acceptedTypes || []).includes(typeId);
 }

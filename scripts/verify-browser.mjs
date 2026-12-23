@@ -4,11 +4,15 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { REDPEN_CASES } from '../src/cases.js';
+import { ERROR_TYPES } from '../src/taxonomy.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 // How long the failing origin holds every answer during the stalling check.
 const ORIGIN_STALL_MS = 6000;
+const CASE_COUNT = REDPEN_CASES.length;
+const TYPE_COUNT = ERROR_TYPES.length;
 const MIME_TYPES = new Map([
   ['.html', 'text/html; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'],
@@ -517,7 +521,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
     expect(state.recall === 'Not measured', `${stage} recall is measured before a reveal: ${state.recall}`);
     expect(state.falseAlarm === 'Not measured', `${stage} false-alarm avoidance is measured before a reveal: ${state.falseAlarm}`);
     expect(state.overall === 'Not measured', `${stage} overall score is measured before a reveal: ${state.overall}`);
-    expect(state.rows.length === 5 && state.rows.every((row) => !/\d+\/\d+/.test(row)), `${stage} error type table shows a seeded total before a reveal ${JSON.stringify(state.rows)}`);
+    expect(state.rows.length === TYPE_COUNT && state.rows.every((row) => !/\d+\/\d+/.test(row)), `${stage} error type table shows a seeded total before a reveal ${JSON.stringify(state.rows)}`);
     expect(state.rows.every((row) => !/\d(?:\d|\.)*%|blind spot/.test(row)), `${stage} error type table shows a catch rate before a reveal ${JSON.stringify(state.rows)}`);
     expect(!/percent/.test(state.radar), `${stage} radar summary reports a catch rate before a reveal: ${state.radar}`);
     expect(state.totals === 0, `${stage} fault total appeared in the case view before a reveal`);
@@ -525,7 +529,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
     if (waitingNote) expect(state.note === waitingNote, `${stage} waiting note mismatch: ${state.note}`);
   };
 
-  await waitFor(cdp, `document.querySelectorAll('#case-list .case-card').length === 9`, `${label} case list render`);
+  await waitFor(cdp, `document.querySelectorAll('#case-list .case-card').length === ${CASE_COUNT}`, `${label} case list render`);
   await waitFor(cdp, `document.querySelectorAll('#segments .segment-card').length >= 6`, `${label} segment render`);
   await installExportProbe(cdp);
 
@@ -545,7 +549,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
     finishPromptHidden: document.querySelector('#finish-confirm')?.hidden
   }))()`);
   expect(initial.title === 'Redpen', `unexpected title ${initial.title}`);
-  expect(initial.cases === 9, `expected 9 cases, got ${initial.cases}`);
+  expect(initial.cases === CASE_COUNT, `expected ${CASE_COUNT} cases, got ${initial.cases}`);
   expect(initial.segments >= 6, `expected at least 6 segments, got ${initial.segments}`);
   expect(initial.graderEmpty, 'grader empty state did not render');
   expect(initial.radar, 'radar value polygon did not render');
@@ -554,6 +558,14 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   expect(initial.finishPromptHidden !== false, 'finish confirmation is open before it was requested');
 
   await overflowNow('initial');
+  const clippedLabels = await evaluate(cdp, `(() => {
+    const card = document.querySelector('.radar-panel').getBoundingClientRect();
+    return Array.from(document.querySelectorAll('.radar-label')).filter((label) => {
+      const box = label.getBoundingClientRect();
+      return box.left < card.left + 4 || box.right > card.right - 4;
+    }).map((label) => label.textContent);
+  })()`);
+  expect(clippedLabels.length === 0, `radar labels run past their card ${JSON.stringify(clippedLabels)}`);
   const initialA11y = await evaluate(cdp, accessibilityProbeSource());
   expect(initialA11y.length === 0, `initial accessibility probe issues ${JSON.stringify(initialA11y)}`);
   const initialContrast = await evaluate(cdp, contrastProbeSource());
@@ -625,7 +637,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
       result: document.querySelector('.case-result-card')?.textContent || '',
       totals: document.querySelectorAll('#fault-distribution .distribution-total').length,
       chips: document.querySelectorAll('#fault-distribution .distribution-chip').length,
-      rubric: document.querySelector('.feedback-card .correction-score')?.textContent || '',
+      rubric: document.querySelector('.feedback-card .concept-checklist')?.textContent || '',
       untouchedStatus: untouched ? untouched.querySelector('.case-card-status')?.textContent || '' : '',
       finishPromptHidden: document.querySelector('#finish-confirm').hidden
     };
@@ -633,7 +645,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   expect(beforeReveal.status === '1 fault caught · score hidden until reveal', `case list shows the seeded total, a score, or a wrong catch count before reveal ${JSON.stringify(beforeReveal)}`);
   expect(/1 fault caught/.test(beforeReveal.result) && /Hidden until reveal/.test(beforeReveal.result) && !/\d+\/\d+ caught/.test(beforeReveal.result), `case results show the seeded total or a numeric score before reveal ${JSON.stringify(beforeReveal)}`);
   expect(beforeReveal.totals === 0 && beforeReveal.chips === 0, `fault count or type mix appeared before reveal ${JSON.stringify(beforeReveal)}`);
-  expect(/Correction rubric \d+%/.test(beforeReveal.rubric), `correction rubric score missing from feedback ${JSON.stringify(beforeReveal)}`);
+  expect(/Key Concept Checklist \(rubric terms matched\)2 of 2 rubric terms matched\. Not scored\./.test(beforeReveal.rubric) && /cannot judge whether an explanation is correct/.test(beforeReveal.rubric) && !/%/.test(beforeReveal.rubric), `key concept checklist missing or scored from feedback ${JSON.stringify(beforeReveal)}`);
   expect(beforeReveal.untouchedStatus === 'No local evidence yet', `an untouched case shows evidence ${JSON.stringify(beforeReveal)}`);
   expect(beforeReveal.finishPromptHidden, 'finish confirmation opened without a request');
 
@@ -671,7 +683,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   expect(unfinishedSummary.caughtFaults === 0 && unfinishedSummary.unfinishedCaught === 1, `JSON export does not list the waiting catch ${JSON.stringify(unfinishedSummary)}`);
   expect(unfinishedSummary.falsePositives === 0 && unfinishedSummary.unfinishedWrongType === 0 && unfinishedSummary.unfinishedFalseFlags === 0, `JSON export counts marks that were not made before a reveal ${JSON.stringify(unfinishedSummary)}`);
   expect(unfinishedSummary.recall === null && unfinishedSummary.falseAlarmRate === null, `JSON export reports a rate before a reveal ${JSON.stringify(unfinishedSummary)}`);
-  expect(unfinishedExports.seeded.length === 5 && unfinishedExports.seeded.every((count) => count === 0), `JSON export reports a seeded count per type before a reveal ${JSON.stringify(unfinishedExports.seeded)}`);
+  expect(unfinishedExports.seeded.length === TYPE_COUNT && unfinishedExports.seeded.every((count) => count === 0), `JSON export reports a seeded count per type before a reveal ${JSON.stringify(unfinishedExports.seeded)}`);
   expect(unfinishedExports.caseRecall.length === 1 && unfinishedExports.caseRecall[0] === null, `JSON export reports case recall before a reveal ${JSON.stringify(unfinishedExports.caseRecall)}`);
   expect(unfinishedSummary.overall === null && unfinishedExports.caseOverall.length === 1 && unfinishedExports.caseOverall[0] === null, `JSON export reports an overall score before a reveal ${JSON.stringify({ summary: unfinishedSummary.overall, cases: unfinishedExports.caseOverall })}`);
   expect(unfinishedExports.markdownRecall && unfinishedExports.markdownOverall && unfinishedExports.markdownRow && !unfinishedExports.markdownRate, `Markdown export reports a seeded total or overall score before a reveal ${JSON.stringify({ recall: unfinishedExports.markdownRecall, overall: unfinishedExports.markdownOverall, row: unfinishedExports.markdownRow, rate: unfinishedExports.markdownRate })}`);
@@ -685,12 +697,12 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   const restoredFeedback = await evaluate(cdp, `(() => ({
     locked: document.querySelector('#grader-content .locked-attempt') !== null,
     form: document.querySelector('#grader-content form.grader-form') !== null,
-    rubric: document.querySelector('.feedback-card .correction-score')?.textContent || '',
+    rubric: document.querySelector('.feedback-card .concept-checklist')?.textContent || '',
     repair: document.querySelector('.feedback-card .expert-repair p')?.textContent || '',
     text: document.querySelector('.feedback-card')?.textContent || ''
   }))()`);
   expect(restoredFeedback.locked && !restoredFeedback.form, `locked attempt was not restored after reload ${JSON.stringify(restoredFeedback)}`);
-  expect(/Correction rubric \d+%/.test(restoredFeedback.rubric), `locked rubric score did not survive the reload ${JSON.stringify(restoredFeedback)}`);
+  expect(/2 of 2 rubric terms matched/.test(restoredFeedback.rubric), `key concept checklist did not survive the reload ${JSON.stringify(restoredFeedback)}`);
   expect(restoredFeedback.repair.length > 20, `reference repair did not survive the reload ${JSON.stringify(restoredFeedback)}`);
   expect(restoredFeedback.text === feedbackBeforeReload, `feedback changed across the reload ${JSON.stringify({ before: feedbackBeforeReload, after: restoredFeedback.text })}`);
 
@@ -723,7 +735,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
     'Not counted yet, in 1 unfinished case: 1 catch, 0 wrong-type marks, 1 false flag. They are added when each case is revealed.'
   );
   const afterFalseAlarm = await evaluate(cdp, `document.querySelector('.case-result-card')?.textContent || ''`);
-  expect(/1 fault caught · 1 false alarms · 0 wrong type marks/.test(afterFalseAlarm), `case results do not show the false alarm made before a reveal: ${afterFalseAlarm}`);
+  expect(/1 fault caught · 1 false alarm · 0 wrong type marks/.test(afterFalseAlarm), `case results do not show the false alarm made before a reveal: ${afterFalseAlarm}`);
 
   await evaluate(cdp, `document.querySelector('#finish-case').click()`);
   await waitFor(cdp, `document.querySelectorAll('.missed-detail').length >= 1`, `${label} missed fault reveal`);
@@ -798,7 +810,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   expect(prompted.cards === 1 && prompted.completed === 1, `an unmarked case locked before it was confirmed ${JSON.stringify(prompted)}`);
   expect(prompted.missed === 0, `seeded faults were revealed before the unmarked case was confirmed ${JSON.stringify(prompted)}`);
   expect(prompted.focus === 'finish-confirm-cancel', `confirmation should focus Keep grading, focused ${prompted.focus}`);
-  expect(/score of zero/.test(await evaluate(cdp, `document.querySelector('#finish-confirm-text').textContent`)), 'confirmation does not state that finishing scores zero');
+  expect(/perfect answer when the case has no seeded fault, and it scores zero when the case has any/.test(await evaluate(cdp, `document.querySelector('#finish-confirm-text').textContent`)), 'confirmation does not state what finishing without marks means');
   const promptContrast = await evaluate(cdp, contrastProbeSource());
   expect(promptContrast.length === 0, `confirmation panel contrast probe issues ${JSON.stringify(promptContrast)}`);
   await evaluate(cdp, `document.querySelector('#finish-case').click()`);
@@ -847,12 +859,83 @@ async function verifyCoreFlow(cdp, label, options = {}) {
       markdownTitle: texts[2].split('\\n')[0]
     };
   })()`, true);
-  expect(exportCheck.json === 'redpen-report/v1', `JSON export schema mismatch ${exportCheck.json}`);
+  expect(exportCheck.json === 'redpen-report/v2', `JSON export schema mismatch ${exportCheck.json}`);
   expect(exportCheck.report.summary.completedCases === 2 && exportCheck.report.cases.length === 2, `JSON export omitted completed evidence ${JSON.stringify(exportCheck.report.summary)}`);
   expect(exportCheck.report.summary.totalSeededFaults === 6 && exportCheck.report.summary.recall === 16.7, `JSON export does not report the totals of two revealed cases ${JSON.stringify(exportCheck.report.summary)}`);
   expect(/^record_type,case_id/.test(exportCheck.csvHeader), `CSV export header mismatch ${exportCheck.csvHeader}`);
   expect(exportCheck.csvCompletionRows === 2, `CSV export completion rows expected 2, got ${exportCheck.csvCompletionRows}`);
   expect(exportCheck.markdownTitle === '# Redpen local grading report', `Markdown export title mismatch ${exportCheck.markdownTitle}`);
+
+  // A completely clean case. Nothing says so before the reveal, and an unmarked pass is perfect.
+  const openCase = async (title) => {
+    await evaluate(cdp, `Array.from(document.querySelectorAll('.case-card')).find((button) => button.textContent.includes('${title}')).click()`);
+    await waitFor(cdp, `document.querySelector('#case-title').textContent.includes('${title}')`, `${label} ${title} selection`);
+  };
+  await openCase('Screening test');
+  const cleanBefore = await evaluate(cdp, `document.querySelector('#fault-distribution').textContent`);
+  expect(cleanBefore === initial.faultStrip.text, `the clean case shows a different notice before its reveal: ${cleanBefore}`);
+  await evaluate(cdp, `document.querySelector('#finish-case').click()`);
+  await waitFor(cdp, `document.querySelector('#finish-confirm').hidden === false`, `${label} clean case confirmation`);
+  await evaluate(cdp, `document.querySelector('#finish-confirm-accept').click()`);
+  await waitFor(cdp, `document.querySelectorAll('.case-result-card').length === 3`, `${label} clean case evidence`);
+  const cleanAfter = await evaluate(cdp, `(() => ({
+    total: document.querySelector('#fault-distribution .distribution-total')?.textContent || '',
+    status: document.querySelector('.case-card[aria-current="true"] .case-card-status')?.textContent || '',
+    clean: document.querySelectorAll('#segments .status-clean').length,
+    missed: document.querySelectorAll('.missed-detail').length,
+    recall: document.querySelector('#score-recall')?.textContent || ''
+  }))()`);
+  expect(cleanAfter.total === 'No seeded faults. Every step is correct.' && cleanAfter.missed === 0 && cleanAfter.clean === 7, `clean case reveal ${JSON.stringify(cleanAfter)}`);
+  expect(cleanAfter.status === 'No seeded faults · score 100%', `clean case status ${JSON.stringify(cleanAfter)}`);
+  expect(cleanAfter.recall === '16.7%', `a clean case must not change recall, got ${cleanAfter.recall}`);
+
+  // Python indentation carries meaning, so the code must keep every leading space on screen.
+  await openCase('Loop analysis');
+  const code = await evaluate(cdp, `(() => {
+    const block = document.querySelector('#case-code');
+    const style = getComputedStyle(block);
+    const text = block.querySelector('code').firstChild;
+    const left = (offset) => { const range = document.createRange(); range.setStart(text, offset); range.setEnd(text, offset + 1); return range.getBoundingClientRect().left; };
+    const starts = [];
+    let offset = 0;
+    for (const line of text.data.split('\\n')) { starts.push(Math.round(left(offset + line.length - line.trimStart().length))); offset += line.length + 1; }
+    return { hidden: block.hidden, whiteSpace: style.whiteSpace, font: style.fontFamily, starts, fits: block.getBoundingClientRect().right <= document.documentElement.clientWidth };
+  })()`);
+  const indent = code.starts.map((value) => value - code.starts[0]);
+  expect(!code.hidden && /^pre$|preserve nowrap/.test(code.whiteSpace) && /mono/i.test(code.font), `code block style ${JSON.stringify(code)}`);
+  expect(indent.length === 6 && indent[1] > 10 && indent[2] === indent[1] && indent[3] > indent[2] && indent[4] > indent[3] && indent[5] === indent[1], `Python indentation collapsed ${JSON.stringify(indent)}`);
+  expect(code.fits, 'the code block runs past the page');
+  await overflowNow('code case');
+  if (options.codeShotPath) {
+    await evaluate(cdp, `document.querySelector('#case-title').scrollIntoView()`);
+    await fs.writeFile(options.codeShotPath, Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  }
+
+  // Grading a step with a second defensible type earns full credit, and wrong words stay unscored.
+  await openCase('Angle conversion');
+  expect(await evaluate(cdp, `document.querySelector('#case-code').hidden`), 'the code block is still shown on a case without code');
+  await evaluate(cdp, `document.querySelector('[data-segment-id="geom-04"] .segment-select').click()`);
+  await waitFor(cdp, `document.querySelector('#grader-content form.grader-form') !== null`, `${label} secondary type form`);
+  const sixth = await evaluate(cdp, `(() => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '6', code: 'Digit6', altKey: true, bubbles: true, cancelable: true }));
+    return document.querySelector('input[name="error-type"]:checked')?.value || '';
+  })()`);
+  expect(sixth === 'conceptual-confusion', `Alt plus 6 should choose the sixth type, chose ${sixth}`);
+  await evaluate(cdp, `(() => {
+    const input = document.querySelector('input[name="error-type"][value="sign-algebra"]');
+    input.checked = true;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('#correction-input').value = 'The y coordinate is wrong here and one half proves that sine is the x coordinate.';
+    document.querySelector('#grader-content form.grader-form').requestSubmit();
+    return true;
+  })()`);
+  await waitFor(cdp, `document.querySelector('.feedback-card') !== null`, `${label} secondary type feedback`);
+  const secondary = await evaluate(cdp, `document.querySelector('.feedback-card').textContent`);
+  expect(/Sign \/ algebra is a defensible label for this step and earns full type credit\. The primary label is Conceptual confusion\./.test(secondary), `secondary type feedback ${secondary}`);
+  expect(/2 of 2 rubric terms matched\. Not scored\./.test(secondary) && /Reference Repair/.test(secondary), `checklist or reference repair missing ${secondary}`);
+  const feedbackContrast = await evaluate(cdp, contrastProbeSource());
+  expect(feedbackContrast.length === 0, `feedback contrast probe issues ${JSON.stringify(feedbackContrast)}`);
+  await overflowNow('feedback');
 
   await evaluate(cdp, `document.querySelector('#theme-toggle').click()`);
   const darkTheme = await evaluate(cdp, `document.documentElement.dataset.theme`);
@@ -941,7 +1024,7 @@ async function verifyOfflineReplay(cdp, url, label) {
       title: document.querySelector('#case-title')?.textContent || '',
       swText: document.querySelector('#sw-state')?.textContent || ''
     }))()`);
-    if (offlineState.cases !== 9) failures.push(`${label}: offline replay rendered ${offlineState.cases} cases instead of 9`);
+    if (offlineState.cases !== CASE_COUNT) failures.push(`${label}: offline replay rendered ${offlineState.cases} cases instead of ${CASE_COUNT}`);
     if (offlineState.segments < 6) failures.push(`${label}: offline replay rendered ${offlineState.segments} segments`);
     if (!offlineState.title) failures.push(`${label}: offline replay did not render a case title`);
     await cdp.send('Network.emulateNetworkConditions', {
@@ -992,7 +1075,7 @@ async function verifyDegradedOrigin(cdp, server, url, label) {
       measurements.stalledOriginLoadMs = Date.now() - started;
       measurements.originStallMs = ORIGIN_STALL_MS;
       const stalledCases = await renderedCases();
-      if (stalledCases !== 9) failures.push(`${label}: a stalling origin rendered ${stalledCases} cases instead of the cached 9`);
+      if (stalledCases !== CASE_COUNT) failures.push(`${label}: a stalling origin rendered ${stalledCases} cases instead of the cached ${CASE_COUNT}`);
       if (measurements.stalledOriginLoadMs >= ORIGIN_STALL_MS * 2) {
         failures.push(`${label}: a stalling origin took ${measurements.stalledOriginLoadMs} ms to load the cached app`);
       }
@@ -1009,7 +1092,7 @@ async function verifyDegradedOrigin(cdp, server, url, label) {
       await navigateAndWait(cdp, altUrl);
       const unavailableCases = await renderedCases();
       const bodyText = await evaluate(cdp, `document.body ? document.body.textContent : ''`);
-      if (unavailableCases !== 9) failures.push(`${label}: a 503 origin rendered ${unavailableCases} cases instead of the cached 9`);
+      if (unavailableCases !== CASE_COUNT) failures.push(`${label}: a 503 origin rendered ${unavailableCases} cases instead of the cached ${CASE_COUNT}`);
       if (/origin unavailable/.test(bodyText)) failures.push(`${label}: the origin error page replaced the cached app`);
     }
   } catch (error) {
@@ -1025,7 +1108,7 @@ async function verifyDegradedOrigin(cdp, server, url, label) {
 
 async function verifyLayoutOnly(cdp, label) {
   const failures = [];
-  await waitFor(cdp, `document.querySelectorAll('#case-list .case-card').length === 9`, `${label} case list render`);
+  await waitFor(cdp, `document.querySelectorAll('#case-list .case-card').length === ${CASE_COUNT}`, `${label} case list render`);
   await waitFor(cdp, `document.querySelectorAll('#segments .segment-card').length >= 6`, `${label} segment render`);
   const overflow = await evaluate(cdp, overflowProbeSource());
   if (overflow.scrollWidth > overflow.clientWidth + 1) failures.push(`${label}: horizontal page overflow ${overflow.scrollWidth} wider than ${overflow.clientWidth}`);
@@ -1054,7 +1137,7 @@ async function verifyViewport({ chrome, url, label, viewport, screenshotPath, de
       const initialShot = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
       await fs.writeFile(screenshotPath.replace(/\.png$/, '-initial.png'), Buffer.from(initialShot.data, 'base64'));
     }
-    const failures = await verifyCoreFlow(cdp, label, { demo });
+    const failures = await verifyCoreFlow(cdp, label, { demo, codeShotPath: screenshotPath && screenshotPath.replace(/\.png$/, '-code.png') });
     errors.push(...failures);
     if (url.startsWith('http') && demo) {
       errors.push(...await verifyOfflineReplay(cdp, url, label));

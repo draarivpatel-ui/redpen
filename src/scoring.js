@@ -1,5 +1,5 @@
-import { ERROR_TYPES, ERROR_TYPE_IDS, errorTypeById } from './taxonomy.js';
-import { evaluateCorrection } from './correction.js';
+import { ERROR_TYPES, ERROR_TYPE_IDS, errorTypeById, faultAcceptsType } from './taxonomy.js';
+import { checkKeyConcepts } from './correction.js';
 
 export function clampConfidence(value) {
   const number = Number(value);
@@ -25,11 +25,12 @@ function annotationTime(annotation) {
 // once the case is revealed.
 export function caughtFaultLabel(evaluation, revealed) {
   const count = evaluation.correctDetections;
+  if (revealed && evaluation.faultCount === 0) return 'No seeded faults';
   if (revealed) return `${count}/${evaluation.faultCount} ${Math.max(count, evaluation.faultCount) === 1 ? 'fault' : 'faults'} caught`;
   return `${count} ${count === 1 ? 'fault' : 'faults'} caught`;
 }
 
-function countLabel(count, singular, plural) {
+export function countLabel(count, singular, plural) {
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
@@ -83,37 +84,33 @@ function ratio(numerator, denominator) {
   return denominator > 0 ? numerator / denominator : 0;
 }
 
-function pooledOverall01(evaluations) {
-  const totals = evaluations.reduce((sum, evaluation) => {
-    sum.faults += evaluation.faultCount;
-    sum.clean += evaluation.cleanCount;
-    sum.marks += evaluation.markedCount;
-    sum.caught += evaluation.correctDetections;
-    sum.typeCorrect += evaluation.typeCorrectCount;
-    sum.falsePositives += evaluation.falsePositives;
-    sum.correctionScore += evaluation.correctionScoreTotal;
-    sum.calibrationSquaredError += evaluation.calibrationSquaredError;
-    return sum;
-  }, {
-    faults: 0,
-    clean: 0,
-    marks: 0,
-    caught: 0,
-    typeCorrect: 0,
-    falsePositives: 0,
-    correctionScore: 0,
-    calibrationSquaredError: 0
-  });
-  const precision = ratio(totals.caught, totals.marks);
-  const recall = ratio(totals.caught, totals.faults);
+// A share is null when nothing has been counted for it yet, which reads as not measured.
+function percentOrNull(numerator, denominator) {
+  return denominator > 0 ? round1((numerator / denominator) * 100) : null;
+}
+
+export const HEADLINE_WEIGHTS = Object.freeze({ detection: 0.5, type: 0.3, calibration: 0.2 });
+
+// The headline score, from 0 to 1, for one case or for several pooled cases. It reads three
+// things only: which steps were marked, how they were classified, and how confident each mark was.
+// The written repair is never an input, because a word search cannot judge an explanation.
+//
+// With seeded faults, detection is F1. Type accuracy and calibration are multiplied by recall, so
+// one sure catch cannot hide missed faults and marks that catch nothing earn nothing.
+//
+// Without seeded faults, F1 and type accuracy have no meaning. The share of clean steps left
+// unmarked stands in for both, and leaving every step unmarked is the perfect answer.
+export function headlineScore01({ faults, clean, marks, caught, typeCorrect, falsePositives, calibrationSquaredError }) {
+  const { detection, type, calibration } = HEADLINE_WEIGHTS;
+  const calibration01 = marks > 0 ? Math.max(0, 1 - (calibrationSquaredError / marks)) : 0;
+  if (faults === 0) {
+    if (marks === 0) return 1;
+    return (1 - ratio(falsePositives, clean)) * (detection + type + (calibration * calibration01));
+  }
+  const precision = ratio(caught, marks);
+  const recall = ratio(caught, faults);
   const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
-  const typeAccuracy = ratio(totals.typeCorrect, totals.caught);
-  const correctionMean = ratio(totals.correctionScore, totals.caught);
-  const falseAlarmRate = ratio(totals.falsePositives, totals.clean);
-  const calibrationError = totals.marks ? totals.calibrationSquaredError / totals.marks : 1;
-  const calibrationScore = Math.max(0, 1 - calibrationError);
-  const engagement = totals.marks ? 1 : 0;
-  return engagement * ((0.35 * f1) + (0.20 * typeAccuracy * recall) + (0.20 * correctionMean * recall) + (0.15 * calibrationScore) + (0.10 * (1 - falseAlarmRate)));
+  return (detection * f1) + (recall * ((type * ratio(typeCorrect, caught)) + (calibration * calibration01)));
 }
 
 export function evaluateCaseAttempt(caseData, annotations) {
@@ -126,7 +123,7 @@ export function evaluateCaseAttempt(caseData, annotations) {
   const correctDetections = [];
   const falsePositives = [];
   const wrongType = [];
-  const correctionResults = [];
+  const conceptChecks = [];
   let calibrationSquaredError = 0;
 
   for (const annotation of marked) {
@@ -138,16 +135,16 @@ export function evaluateCaseAttempt(caseData, annotations) {
     calibrationSquaredError += (confidence01 - actual01) ** 2;
     if (detectionCorrect) {
       correctDetections.push({ segment, annotation });
-      if (annotation.type === segment.fault.type) {
+      if (faultAcceptsType(segment.fault, annotation.type)) {
         correctDetections[correctDetections.length - 1].typeCorrect = true;
       } else {
         wrongType.push({ segment, annotation });
         correctDetections[correctDetections.length - 1].typeCorrect = false;
       }
-      correctionResults.push({
+      conceptChecks.push({
         segment,
         annotation,
-        result: evaluateCorrection(annotation.correction, segment.fault)
+        result: checkKeyConcepts(annotation.correction, segment.fault)
       });
     } else {
       falsePositives.push({ segment, annotation });
@@ -157,23 +154,25 @@ export function evaluateCaseAttempt(caseData, annotations) {
   const detectedIds = new Set(correctDetections.map((item) => item.segment.id));
   const missedFaults = faulty.filter((segment) => !detectedIds.has(segment.id));
   const typeCorrectCount = correctDetections.filter((item) => item.typeCorrect).length;
-  const correctionScoreTotal = correctionResults.reduce((sum, item) => sum + item.result.score, 0);
-  const correctionMean = correctionResults.length ? correctionScoreTotal / correctionResults.length : 0;
   const precision = ratio(correctDetections.length, marked.length);
   const recall = ratio(correctDetections.length, faulty.length);
   const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
-  const typeAccuracy = ratio(typeCorrectCount, correctDetections.length);
-  const falseAlarmRate = ratio(falsePositives.length, cleanCount);
-  const calibrationError = marked.length ? calibrationSquaredError / marked.length : 1;
-  const calibrationScore = Math.max(0, 1 - calibrationError);
-  const engagement = marked.length ? 1 : 0;
-  const overall01 = engagement * ((0.35 * f1) + (0.20 * typeAccuracy * recall) + (0.20 * correctionMean * recall) + (0.15 * calibrationScore) + (0.10 * (1 - falseAlarmRate)));
+  const calibrationError = marked.length ? calibrationSquaredError / marked.length : null;
+  const overall01 = headlineScore01({
+    faults: faulty.length,
+    clean: cleanCount,
+    marks: marked.length,
+    caught: correctDetections.length,
+    typeCorrect: typeCorrectCount,
+    falsePositives: falsePositives.length,
+    calibrationSquaredError
+  });
 
   const segmentResults = caseData.segments.map((segment) => {
     const annotation = latest.get(segment.id);
     let status = 'clean-unmarked';
     if (segment.fault && !annotation) status = 'missed';
-    if (segment.fault && annotation) status = annotation.type === segment.fault.type ? 'correct' : 'wrong-type';
+    if (segment.fault && annotation) status = faultAcceptsType(segment.fault, annotation.type) ? 'correct' : 'wrong-type';
     if (!segment.fault && annotation) status = 'false-alarm';
     return Object.freeze({ segment, annotation: annotation || null, status });
   });
@@ -190,20 +189,20 @@ export function evaluateCaseAttempt(caseData, annotations) {
     missedFaults: missedFaults.length,
     wrongType: wrongType.length,
     typeCorrectCount,
-    correctionScoreTotal,
+    rubricTermsMatched: conceptChecks.reduce((sum, item) => sum + item.result.matchedCount, 0),
+    rubricTermsTotal: conceptChecks.reduce((sum, item) => sum + item.result.totalCount, 0),
     calibrationSquaredError,
-    precision: round1(precision * 100),
-    recall: round1(recall * 100),
-    f1: round1(f1 * 100),
-    typeAccuracy: round1(typeAccuracy * 100),
-    correctionMean: round1(correctionMean * 100),
-    falseAlarmRate: round1(falseAlarmRate * 100),
-    calibrationError: round1(calibrationError * 100),
-    calibrationScore: round1(calibrationScore * 100),
+    precision: percentOrNull(correctDetections.length, marked.length),
+    recall: percentOrNull(correctDetections.length, faulty.length),
+    f1: faulty.length ? round1(f1 * 100) : null,
+    typeAccuracy: percentOrNull(typeCorrectCount, correctDetections.length),
+    falseAlarmRate: percentOrNull(falsePositives.length, cleanCount),
+    calibrationError: calibrationError === null ? null : round1(calibrationError * 100),
+    calibrationScore: calibrationError === null ? null : round1((1 - calibrationError) * 100),
     overall: round1(overall01 * 100),
     allFaultsCaught: missedFaults.length === 0 && faulty.length > 0,
     segmentResults: Object.freeze(segmentResults),
-    correctionResults: Object.freeze(correctionResults),
+    conceptChecks: Object.freeze(conceptChecks),
     missed: Object.freeze(missedFaults.map((segment) => segment.id)),
     falseAlarmIds: Object.freeze(falsePositives.map((item) => item.segment.id))
   });
@@ -225,7 +224,8 @@ export function attemptedCaseIds(annotations, completedCases = {}) {
 }
 
 // How many faults a case seeds, which types they are, and so how many steps are clean belong to
-// its answer key. They are counted here only for a case that is revealed. A finished case
+// its answer key. A catch belongs to the row of the fault's primary type, also when the student
+// named another type that the fault accepts. They are counted here only for a case that is revealed. A finished case
 // (completedCases) is always a revealed one.
 export function computeBlindSpots(cases, annotations, completedCases = {}) {
   const attempted = new Set(attemptedCaseIds(annotations, completedCases));
@@ -247,12 +247,12 @@ export function computeBlindSpots(cases, annotations, completedCases = {}) {
         }
         if (segment.fault.type !== type.id) continue;
         if (!revealed) {
-          if (annotation && annotation.type === type.id) unfinishedCaught += 1;
+          if (annotation && faultAcceptsType(segment.fault, annotation.type)) unfinishedCaught += 1;
           continue;
         }
         seeded += 1;
         if (!annotation) continue;
-        if (annotation.type === type.id) caught += 1;
+        if (faultAcceptsType(segment.fault, annotation.type)) caught += 1;
         else wrongType += 1;
       }
     }
@@ -284,87 +284,77 @@ export function evaluatePortfolio(cases, annotations, completedCases = {}) {
       return caseData ? evaluateCaseAttempt(caseData, annotations) : null;
     })
     .filter(Boolean);
-  const totals = evaluations.reduce((sum, evaluation) => {
-    sum.faults += evaluation.faultCount;
-    sum.clean += evaluation.cleanCount;
-    sum.marks += evaluation.markedCount;
-    sum.caught += evaluation.correctDetections;
-    sum.typeCorrect += evaluation.typeCorrectCount;
-    sum.falsePositives += evaluation.falsePositives;
-    sum.missed += evaluation.missedFaults;
-    sum.wrongType += evaluation.wrongType;
-    sum.correctionScore += evaluation.correctionScoreTotal;
-    sum.calibrationSquaredError += evaluation.calibrationSquaredError;
-    if (completedCases[evaluation.caseId]) {
-      sum.revealed.cases += 1;
-      sum.revealed.faults += evaluation.faultCount;
-      sum.revealed.clean += evaluation.cleanCount;
-      sum.revealed.caught += evaluation.correctDetections;
-      sum.revealed.missed += evaluation.missedFaults;
-      sum.revealed.falsePositives += evaluation.falsePositives;
-      sum.revealed.wrongType += evaluation.wrongType;
-    } else {
-      sum.unfinished.cases += 1;
-      sum.unfinished.caught += evaluation.correctDetections;
-      sum.unfinished.wrongType += evaluation.wrongType;
-      sum.unfinished.falseFlags += evaluation.falsePositives;
-    }
-    return sum;
-  }, {
-    faults: 0,
-    clean: 0,
+  const totals = {
     marks: 0,
     caught: 0,
     typeCorrect: 0,
     falsePositives: 0,
-    missed: 0,
     wrongType: 0,
-    correctionScore: 0,
-    calibrationSquaredError: 0,
-    revealed: { cases: 0, faults: 0, clean: 0, caught: 0, missed: 0, falsePositives: 0, wrongType: 0 },
-    unfinished: { cases: 0, caught: 0, wrongType: 0, falseFlags: 0 }
-  });
-  const precision = ratio(totals.caught, totals.marks);
-  const recall = ratio(totals.caught, totals.faults);
-  const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
-  const typeAccuracy = ratio(totals.typeCorrect, totals.caught);
-  const correctionMean = ratio(totals.correctionScore, totals.caught);
-  const falseAlarmRate = ratio(totals.falsePositives, totals.clean);
-  const calibrationError = totals.marks ? totals.calibrationSquaredError / totals.marks : 1;
-  const calibrationScore = Math.max(0, 1 - calibrationError);
-  // The published score weights divide by seeded-fault and clean-step counts. Until those counts
-  // are revealed, even a numeric running score can be solved for them. The portfolio score and
-  // each unfinished case score therefore stay unmeasured, and the running score pools revealed
-  // cases only.
-  const revealedEvaluations = evaluations.filter((evaluation) => completedCases[evaluation.caseId]);
-  const overall01 = revealedEvaluations.length ? pooledOverall01(revealedEvaluations) : null;
+    rubricTermsMatched: 0,
+    rubricTermsTotal: 0,
+    calibrationSquaredError: 0
+  };
+  const revealed = {
+    cases: 0, faults: 0, clean: 0, marks: 0, caught: 0, typeCorrect: 0, missed: 0, falsePositives: 0, wrongType: 0, calibrationSquaredError: 0
+  };
+  const unfinished = { cases: 0, caught: 0, wrongType: 0, falseFlags: 0 };
+  for (const evaluation of evaluations) {
+    totals.marks += evaluation.markedCount;
+    totals.caught += evaluation.correctDetections;
+    totals.typeCorrect += evaluation.typeCorrectCount;
+    totals.falsePositives += evaluation.falsePositives;
+    totals.wrongType += evaluation.wrongType;
+    totals.rubricTermsMatched += evaluation.rubricTermsMatched;
+    totals.rubricTermsTotal += evaluation.rubricTermsTotal;
+    totals.calibrationSquaredError += evaluation.calibrationSquaredError;
+    if (completedCases[evaluation.caseId]) {
+      revealed.cases += 1;
+      revealed.faults += evaluation.faultCount;
+      revealed.clean += evaluation.cleanCount;
+      revealed.marks += evaluation.markedCount;
+      revealed.caught += evaluation.correctDetections;
+      revealed.typeCorrect += evaluation.typeCorrectCount;
+      revealed.missed += evaluation.missedFaults;
+      revealed.falsePositives += evaluation.falsePositives;
+      revealed.wrongType += evaluation.wrongType;
+      revealed.calibrationSquaredError += evaluation.calibrationSquaredError;
+    } else {
+      unfinished.cases += 1;
+      unfinished.caught += evaluation.correctDetections;
+      unfinished.wrongType += evaluation.wrongType;
+      unfinished.falseFlags += evaluation.falsePositives;
+    }
+  }
+  // The headline divides by seeded-fault and clean-step counts. Until those counts are revealed,
+  // even a numeric running score can be solved for them. The portfolio score and each unfinished
+  // case score therefore stay unmeasured, and the running score pools revealed cases only.
+  const overall01 = revealed.cases ? headlineScore01(revealed) : null;
   const visibleEvaluations = evaluations.map((evaluation) => (
     completedCases[evaluation.caseId] ? evaluation : Object.freeze({ ...evaluation, overall: null })
   ));
-  const revealedRecall = totals.revealed.faults ? ratio(totals.revealed.caught, totals.revealed.faults) : null;
-  const revealedFalseAlarmRate = totals.revealed.clean ? ratio(totals.revealed.falsePositives, totals.revealed.clean) : null;
   return Object.freeze({
     attemptedCases: evaluations.length,
-    revealedCases: totals.revealed.cases,
-    unfinishedCases: totals.unfinished.cases,
+    revealedCases: revealed.cases,
+    unfinishedCases: unfinished.cases,
     evaluations: Object.freeze(visibleEvaluations),
-    totalSeededFaults: totals.revealed.faults,
-    caughtFaults: totals.revealed.caught,
-    missedFaults: totals.revealed.missed,
-    unfinished: Object.freeze({ ...totals.unfinished }),
+    totalSeededFaults: revealed.faults,
+    caughtFaults: revealed.caught,
+    missedFaults: revealed.missed,
+    unfinished: Object.freeze(unfinished),
     falsePositives: totals.falsePositives,
     wrongType: totals.wrongType,
     // The same two counts for revealed cases only, so a report can pair them with caughtFaults.
-    revealedFalsePositives: totals.revealed.falsePositives,
-    revealedWrongType: totals.revealed.wrongType,
+    revealedFalsePositives: revealed.falsePositives,
+    revealedWrongType: revealed.wrongType,
     overall: overall01 === null ? null : round1(overall01 * 100),
-    precision: round1(precision * 100),
-    recall: revealedRecall === null ? null : round1(revealedRecall * 100),
-    f1: round1(f1 * 100),
-    typeAccuracy: round1(typeAccuracy * 100),
-    correctionMean: round1(correctionMean * 100),
-    calibrationScore: round1(calibrationScore * 100),
-    falseAlarmRate: revealedFalseAlarmRate === null ? null : round1(revealedFalseAlarmRate * 100),
+    precision: percentOrNull(totals.caught, totals.marks),
+    recall: percentOrNull(revealed.caught, revealed.faults),
+    typeAccuracy: percentOrNull(totals.typeCorrect, totals.caught),
+    calibrationScore: totals.marks ? round1((1 - (totals.calibrationSquaredError / totals.marks)) * 100) : null,
+    falseAlarmRate: percentOrNull(revealed.falsePositives, revealed.clean),
+    // Reported beside the score, never inside it.
+    rubricTermsMatched: totals.rubricTermsMatched,
+    rubricTermsTotal: totals.rubricTermsTotal,
     blindSpots: Object.freeze(computeBlindSpots(cases, annotations, completedCases))
   });
 }
@@ -436,13 +426,14 @@ export function annotationOutcome(caseData, annotation) {
   const segment = caseData.segments.find((item) => item.id === annotation.segmentId);
   if (!segment) return null;
   const detectionCorrect = Boolean(segment.fault);
-  const typeCorrect = detectionCorrect && segment.fault.type === annotation.type;
-  const correction = detectionCorrect ? evaluateCorrection(annotation.correction, segment.fault) : null;
+  const typeCorrect = detectionCorrect && faultAcceptsType(segment.fault, annotation.type);
+  const conceptCheck = detectionCorrect ? checkKeyConcepts(annotation.correction, segment.fault) : null;
   return Object.freeze({
     segment,
     detectionCorrect,
     typeCorrect,
-    correction,
+    typeIsPrimary: detectionCorrect && segment.fault.type === annotation.type,
+    conceptCheck,
     expectedType: segment.fault ? segment.fault.type : null,
     expectedTypeName: segment.fault ? errorTypeById(segment.fault.type).shortName : 'No fault',
     chosenTypeName: ERROR_TYPE_IDS.includes(annotation.type) ? errorTypeById(annotation.type).shortName : 'Unknown type'

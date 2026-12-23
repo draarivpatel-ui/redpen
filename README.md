@@ -2,18 +2,31 @@
 
 Redpen is an offline grading studio for students who are learning to audit AI-style answers instead of passively trusting them.
 
-The product reverses the normal tutor relationship. The student becomes the grader. Each practice case presents a realistic STEM or writing solution with seeded mistakes. The student selects the exact faulty step, classifies the error type, writes the correction, and receives deterministic feedback on detection, precision, recall, correction quality, confidence calibration, false alarms, and error-type blind spots.
+The product reverses the normal tutor relationship. The student becomes the grader. Each practice case presents a realistic STEM or writing solution. Most hold seeded mistakes and one is fully correct, so nothing can be assumed. The student selects any faulty step, classifies the error type, writes the correction, and receives deterministic feedback on detection, precision, recall, error type, confidence calibration, false alarms, and error-type blind spots. The written correction is shown next to a reference repair for the student to compare, and it is never auto-graded.
+
+- Live app: https://aariv.xyz/redpen/
+- Source: https://github.com/draarivpatel-ui/redpen
+
+## Why it matters
+
+Students now receive polished answers before they have built the habit of checking them. Two lines of research describe why that matters.
+
+- **Unguarded AI help can weaken later unaided work.** In a field experiment with nearly a thousand high school math students, access to GPT-4 raised performance while it was available. Students given the plain version then performed worse than students who never had access once it was taken away, and a version with learning safeguards largely avoided that harm (Bastani et al., 2025, first circulated in 2024 as *Generative AI Can Harm Learning*).
+- **Reliance has to match reliability.** Lee and See's review of trust in automation argues that people often fail to rely on automation appropriately, and that trust guides reliance when a system is too complex to understand fully (Lee and See, 2004). A student reading a fluent AI solution is in that position.
+
+Redpen trains the missing skill directly. The student decides which steps deserve trust, says how sure they are, and finds out. These studies motivate the design. They did not test Redpen.
 
 ## What is inside
 
-- Nine short practice cases across algebra, physics, chemistry, calculus, statistics, writing, computer science, and geometry
-- Twenty seven seeded faults across five error types
+- Ten short practice cases across algebra, physics, chemistry, calculus, statistics, probability, writing, computer science, and geometry
+- Twenty nine seeded faults across six error types, with a fault count that varies by case and can be zero, so students also practice confirming correct work
+- A second accepted error type on steps where a careful grader could defend either label
 - Exact-step red pen annotations with confidence ratings and written corrections
 - First-attempt integrity locks after feedback, with revealed cases closed to new scored marks
 - The seeded fault count and error type mix for a case, shown only after that case is revealed
-- Error types for sign or algebra mistakes, unit mismatches, logical leaps, citation hallucinations, and boundary errors
-- Deterministic correction rubrics with concept-level feedback
-- Error-Catch Calibration scoring pooled across annotated and finished cases, plus per-case result summaries
+- Error types for sign or algebra mistakes, unit mismatches, logical leaps, citation hallucinations, boundary errors, and conceptual confusion
+- A Key Concept Checklist that lists which rubric terms appear in a repair, unscored, beside the reference repair
+- Error-Catch Calibration scoring from detection F1, error type accuracy, and confidence calibration, pooled across revealed cases, plus per-case result summaries
 - A blind-spot radar chart plus an accessible evidence table
 - A guided one-click judge demo that uses the real scoring engine
 - JSON, CSV, and Markdown reports generated locally
@@ -50,15 +63,49 @@ npm run check
 npm run verify:browser
 ```
 
-`npm test` runs the deterministic Node test suite. `npm run check` verifies that the file-protocol fallback is current, checks JavaScript syntax, validates local asset references, checks the service-worker inventory, cache-version consistency, and bounded origin wait, inspects manifest and icon structure, scans for external runtime URLs, and enforces the no em dash or en dash writing rule for authored files. `npm run verify:browser` runs the self-contained headless Chrome verification across desktop HTTP, laptop HTTP, tablet HTTP, small-tablet HTTP, mobile HTTP, and direct file opening, including interaction, hidden fault totals before a reveal and after a first mark in the table, the rates, and the exports, a Finish control that does nothing once a case is revealed, feedback restored after a reload, first-attempt locking, confirmation before an unmarked case is finished, zero-mark completion evidence, export, theme, guided demo, keyboard movement and layout-independent shortcuts, accessibility structure, rendered contrast, overflow, console-error, offline replay, and loading from the cache against a stalling or unavailable origin.
+`npm test` runs the deterministic Node test suite of 178 tests. `npm run check` verifies that the file-protocol fallback is current, checks JavaScript syntax, validates local asset references, checks the service-worker inventory, cache-version consistency, and bounded origin wait, inspects manifest and icon structure, scans for external runtime URLs, and enforces the no em dash or en dash writing rule for authored files. `npm run verify:browser` runs the self-contained headless Chrome verification across desktop HTTP, laptop HTTP, tablet HTTP, small-tablet HTTP, mobile HTTP, and direct file opening, including interaction, hidden fault totals before a reveal and after a first mark in the table, the rates, and the exports, a Finish control that does nothing once a case is revealed, feedback restored after a reload, first-attempt locking, a completely clean case, preserved code indentation, a second accepted error type, confirmation before an unmarked case is finished, zero-mark completion evidence, export, theme, guided demo, keyboard movement and layout-independent shortcuts, accessibility structure, rendered contrast, overflow, console-error, offline replay, and loading from the cache against a stalling or unavailable origin.
+
+## How the score works
+
+| Part | Weight | What it reads |
+| --- | ---: | --- |
+| Detection F1 | 50 percent | Which steps were marked. A false alarm lowers precision and so lowers F1. |
+| Error type accuracy | 30 percent, multiplied by recall | Whether the type was the primary label or an accepted second label. |
+| Confidence calibration | 20 percent, multiplied by recall | One minus the mean squared gap between confidence and outcome over the marked steps. |
+
+Multiplying by recall means one sure catch cannot hide missed faults, and marks that catch nothing earn nothing.
+
+A case with no seeded fault has no F1. It is scored on the share of steps left unmarked, so finishing it without marks earns 100 percent and each false alarm lowers the score. In a pooled score a clean case counts only through its false alarms.
+
+The written correction is not an input. The Key Concept Checklist is a word search, and keyword overlap cannot judge whether an explanation is correct. A wrong repair can match every term and a good paraphrase can match none. Regression tests hold the score fixed while the correction text changes from right to wrong to nonsense.
+
+## Classroom Pilot Evaluation Plan
+
+This is a plan. No pilot has been run, and Redpen claims no classroom result.
+
+**Question.** Does practice in Redpen improve error detection on new answers when Redpen is not available?
+
+**Cohort.** About 60 students in grades 9 to 12 from algebra, chemistry, or introductory statistics classes, recruited through their teachers with school approval, parent permission, and student assent. Results are recorded under codes, not names.
+
+**Design.** Students are randomly assigned within each class to two groups of about 30. Both groups get eight 20 minute sessions over four weeks. The Redpen group grades cases. The comparison group studies the same solutions with the faults already marked and explained.
+
+**Transfer task.** Before and after the four weeks, every student grades six unfamiliar AI-style solutions on paper, without Redpen and without feedback. For each step the student writes the chance, from 0 to 100, that the step is faulty and circles the steps they would reject. Fault counts vary and at least one solution is fully correct. Two matched forms are used in counterbalanced order, and a third form repeats the task three weeks later as a secondary result. Scorers do not know the group.
+
+| Measure | Definition | Success needs |
+| --- | --- | --- |
+| Recall | Faulty steps rejected, divided by all faulty steps | Gain at least 10 percentage points larger than the comparison group |
+| False-alarm rate | Correct steps rejected, divided by all correct steps | Rise no more than 5 points larger than the comparison group |
+| Calibration | Brier score, the mean squared gap between the stated chance and the truth over every step, where lower is better | Improves at least as much as in the comparison group |
+
+**What would prove Redpen wrong.** The transfer claim fails if the recall gain over the comparison group is below 10 points, if the extra rise in false alarms is above 5 points, or if calibration improves less than in the comparison group. Better scores inside Redpen do not count as evidence of transfer. If the gain passes 10 points but its 95 percent confidence interval includes zero, the result is inconclusive and calls for a larger study. With about 30 students per group only a large effect would be clear, so the first pilot also serves to estimate how much scores vary.
 
 ## Privacy and evidence model
 
 Annotations are stored only in the browser's local storage. Reports are generated as local downloads. Nothing is transmitted by the app. Resetting local evidence removes the annotations stored in that browser.
 
-The number and types of seeded faults in a case stay hidden until the student finishes it and the answers are revealed. Until then the case list and the case results report how many faults were caught without the total. Recall, false-alarm avoidance, the blind-spot radar, and the error type table count revealed cases only, so the seeded total and type mix of a case still in progress reach neither the dashboard nor an export. A catch made in a case still in progress is listed without a total, and the marks waiting there are counted separately until the case is revealed, in the table and in the JSON report. The JSON report counts faults caught, false alarms, and wrong type marks in revealed cases. Precision, type accuracy, correction quality, and confidence calibration are pooled across annotated and finished cases. The overall calibration score is measured from revealed cases only. Before a reveal it is not measured, and the score of a case still in progress stays hidden, because even a numeric running score could be solved for the seeded fault count or clean step count.
+The number and types of seeded faults in a case stay hidden until the student finishes it and the answers are revealed. Until then the case list and the case results report how many faults were caught without the total. Recall, false-alarm avoidance, the blind-spot radar, and the error type table count revealed cases only, so the seeded total and type mix of a case still in progress reach neither the dashboard nor an export. A catch made in a case still in progress is listed without a total, and the marks waiting there are counted separately until the case is revealed, in the table and in the JSON report. The JSON report counts faults caught, false alarms, and wrong type marks in revealed cases. Precision, type accuracy, rubric term counts, and confidence calibration are pooled across annotated and finished cases. The overall calibration score is measured from revealed cases only. Before a reveal it is not measured, and the score of a case still in progress stays hidden, because even a numeric running score could be solved for the seeded fault count or clean step count.
 
-Finishing a case that has no marks asks for confirmation first, because the reveal locks the case, scores it at zero, and shows every seeded fault. Feedback for a locked annotation is recomputed from the stored annotation, so its rubric result and reference repair are still shown after a reload.
+Finishing a case that has no marks asks for confirmation first, because it records the verdict that every step is correct. That verdict is perfect for a case with no seeded fault and scores zero for any other case. The question reads the same for every case, so it gives nothing away. Feedback for a locked annotation is recomputed from the stored annotation, so its checklist and reference repair are still shown after a reload.
 
 The guided judge demo is deliberately separate from stored student evidence. It can be replayed without contaminating the learner's own calibration record.
 
@@ -66,7 +113,7 @@ A scored annotation locks as soon as feedback is released. A finished case also 
 
 ## Accessibility notes
 
-The interface uses semantic landmarks, headings, buttons, radio inputs, labels, live-region feedback, skip links, visible focus indicators, and reduced-motion handling. Step cards can be moved through with arrow keys after focus enters the list. `Alt` plus the physical `1` through `5` digit keys selects an error type when the grading form is active, including on keyboard layouts where the key produces an alternate character. The shortcut is suppressed while editing the correction. `Control` plus `Enter` submits the correction from the textarea. Interactive elements are native HTML controls wherever possible.
+The interface uses semantic landmarks, headings, buttons, radio inputs, labels, live-region feedback, skip links, visible focus indicators, and reduced-motion handling. Step cards can be moved through with arrow keys after focus enters the list. `Alt` plus the physical `1` through `6` digit keys selects an error type when the grading form is active, including on keyboard layouts where the key produces an alternate character. The shortcut is suppressed while editing the correction. `Control` plus `Enter` submits the correction from the textarea. Interactive elements are native HTML controls wherever possible.
 
 ## Project structure
 
@@ -77,7 +124,7 @@ sw.js                      offline service worker
 manifest.webmanifest       install metadata
 src/cases.js               seeded practice case library
 src/taxonomy.js            shared error taxonomy
-src/correction.js          deterministic correction rubric scoring
+src/correction.js          unscored key concept checklist
 src/scoring.js             case and portfolio calibration scoring
 src/radar.js               radar geometry and blind-spot summaries
 src/storage.js             local evidence normalization and persistence
@@ -93,4 +140,12 @@ tests/                     deterministic Node test suite
 
 ## Content honesty
 
-The practice answers are synthetic teaching artifacts. They are designed to look plausible while containing known faults. Redpen does not claim classroom piloting, human usability study results, or institutional adoption. The correction feedback is deterministic rubric matching, not a live AI grading service.
+The practice answers are synthetic teaching artifacts. They are designed to look plausible, and most contain known faults. Every step is judged on its own against the problem and the source packet. Redpen does not claim classroom piloting, human usability study results, or institutional adoption. The checklist is a deterministic word search, not a live AI grading service and not a measure of understanding.
+
+AI coding assistants were used substantially to design, write, test, and document Redpen, including its cases. The running app uses no AI service.
+
+## References
+
+- Bastani, H., Bastani, O., Sungu, A., Ge, H., Kabakcı, Ö., and Mariman, R. (2025). Generative AI without guardrails can harm learning: Evidence from high school mathematics. *Proceedings of the National Academy of Sciences*, 122(26), e2422633122. https://doi.org/10.1073/pnas.2422633122. A published correction is at https://doi.org/10.1073/pnas.2518204122. The 2024 working paper is *Generative AI Can Harm Learning*, https://doi.org/10.2139/ssrn.4895486.
+- Lee, J. D., and See, K. A. (2004). Trust in Automation: Designing for Appropriate Reliance. *Human Factors*, 46(1), 50-80. https://doi.org/10.1518/hfes.46.1.50_30392.
+- Brier, G. W. (1950). Verification of Forecasts Expressed in Terms of Probability. *Monthly Weather Review*, 78(1), 1-3.
