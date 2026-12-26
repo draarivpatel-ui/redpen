@@ -78,6 +78,7 @@ export const REDPEN_CASES = Object.freeze([
         text: 'Since x = 2 works, every other candidate must also work because a quadratic equation always has two valid real roots.',
         fault: Object.freeze({
           type: 'logical-leap',
+          acceptedTypes: Object.freeze(['conceptual-confusion']),
           correction: 'Each candidate must be substituted separately. The fact that x = 2 works does not prove that x = 3 or any other candidate works, and not every quadratic has two real roots because a negative discriminant yields no real solutions.',
           explanation: 'A quadratic can have two real roots, but that fact does not validate a particular candidate. The verification step is evidence only for the value actually tested.',
           concepts: Object.freeze([
@@ -164,7 +165,7 @@ export const REDPEN_CASES = Object.freeze([
         id: 'proj-06',
         label: 'Step 6',
         kind: 'work',
-        text: 'The horizontal distance is x = vt = 3.0 × 0.505 = 1.515 m, which rounds to 1.52 m.',
+        text: 'The horizontal distance is x = vt = 3.0 × 0.505 = 1.515 m, which rounds to about 1.5 m.',
         fault: null
       }),
       Object.freeze({
@@ -240,7 +241,7 @@ export const REDPEN_CASES = Object.freeze([
         text: 'Since M = n/V, rearrange it as V = M/n, so the NaOH volume is its molarity divided by the moles needed.',
         fault: Object.freeze({
           type: 'sign-algebra',
-          correction: 'The rearrangement is V = n/M, moles divided by molarity. With 0.00250 mol of NaOH the volume is 0.00250 / 0.0800 = 0.03125 L, or 31.3 mL to three significant figures.',
+          correction: 'The rearrangement is V = n/M, moles divided by molarity. With 0.00250 mol of NaOH the volume is 0.00250 / 0.0800 = 0.03125 L, or 31.3 mL when 31.25 mL is rounded half up to three significant figures.',
           explanation: 'The inverse relationship was reversed. A unit check exposes it, because mol/L divided by mol leaves 1/L, which is not a volume.',
           concepts: Object.freeze([
             Object.freeze({ id: 'correct-rearrangement', label: 'correct rearrangement', synonyms: Object.freeze(['v = n/m', 'n/m', 'moles divided by molarity']) }),
@@ -268,7 +269,7 @@ export const REDPEN_CASES = Object.freeze([
         id: 'tit-07',
         label: 'Step 7',
         kind: 'answer',
-        text: 'As an independent check with both volumes in milliliters, 0.100 M × 25.0 mL = 0.0800 M × V gives V = 31.25 mL, reported as 31.3 mL.',
+        text: 'As an independent check with both volumes in milliliters, 0.100 M × 25.0 mL = 0.0800 M × V gives V = 31.25 mL, reported as 31.3 mL by rounding half up.',
         fault: null
       })
     ])
@@ -413,6 +414,7 @@ export const REDPEN_CASES = Object.freeze([
         text: 'Therefore sleeping longer causes higher quiz scores for every student at the school.',
         fault: Object.freeze({
           type: 'logical-leap',
+          acceptedTypes: Object.freeze(['conceptual-confusion']),
           correction: 'The survey supports an association in this sample, not causation. Confounding variables and reverse causation remain possible, and the result may not apply to every student.',
           explanation: 'There was no random assignment or controlled intervention. The causal and universal claims go far beyond the evidence.',
           concepts: Object.freeze([
@@ -425,7 +427,7 @@ export const REDPEN_CASES = Object.freeze([
         id: 'stat-05',
         label: 'Step 5',
         kind: 'check',
-        text: 'The conclusion is strongest for students similar to those surveyed and should be treated as a hypothesis for further study.',
+        text: 'The association is most relevant to students similar to those surveyed and should be treated as a hypothesis for further study.',
         fault: null
       }),
       Object.freeze({
@@ -541,7 +543,7 @@ export const REDPEN_CASES = Object.freeze([
         id: 'civic-02',
         label: 'Claim 2',
         kind: 'evidence',
-        text: 'The text says parents crossed at the cracked south gate because the walk home felt shorter, which supports that gap in Line 2.',
+        text: 'The text says parents crossed at the cracked south gate, where the walk home felt shorter, which supports that gap in Line 2.',
         fault: null
       }),
       Object.freeze({
@@ -738,6 +740,7 @@ export const REDPEN_CASES = Object.freeze([
         text: 'Because the loop is linear in the worst case, it must also be linear in the best case for every input.',
         fault: Object.freeze({
           type: 'logical-leap',
+          acceptedTypes: Object.freeze(['conceptual-confusion']),
           correction: 'Worst-case linear growth does not by itself prove the best case. Here the loop indeed examines the same fixed index range for every non-empty input, but that fact needs a separate inspection of the code.',
           explanation: 'The conclusion happens to be true for this fixed loop range, but the reasoning uses an invalid transfer from worst case to best case. Best-case behavior must be established from the control flow.',
           concepts: Object.freeze([
@@ -755,7 +758,7 @@ export const REDPEN_CASES = Object.freeze([
           type: 'sign-algebra',
           acceptedTypes: Object.freeze(['conceptual-confusion']),
           correction: 'The function returns 10. The condition values[i] > 0 skips -2, so the loop adds only 4 and 6.',
-          explanation: 'The trace adds a negative value that the condition excludes. The starting 1 is also missing from the sum, because the loop begins at index 1.',
+          explanation: 'The trace adds a negative value that the condition excludes. The loop also begins at index 1, so the value at index 0 is never inspected.',
           concepts: Object.freeze([
             Object.freeze({ id: 'trace-total', label: 'traced total', synonyms: Object.freeze(['returns 10', '4 + 6', 'total is 10', '= 10']) }),
             Object.freeze({ id: 'negative-skipped', label: 'negative value skipped', synonyms: Object.freeze(['skips -2', 'skip -2', 'not positive', 'excludes', 'negative']) })

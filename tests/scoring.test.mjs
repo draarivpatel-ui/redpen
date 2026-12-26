@@ -16,7 +16,8 @@ import {
   countLabel,
   orderedCompletedCaseIds,
   computeMasteryTrajectory,
-  formatDeltaPoints
+  formatDeltaPoints,
+  calibrationFeedback
 } from '../src/scoring.js';
 
 function annotation(caseId, segmentId, type, confidence = 80, correction = null, atIndex = 0) {
@@ -74,8 +75,8 @@ test('two correct detections with one miss produce the deterministic calibration
   assert.equal(evaluation.f1, 80);
   assert.equal(evaluation.typeAccuracy, 100);
   assert.equal(evaluation.calibrationScore, 100);
-  // 0.5 x 0.8 + (2/3) x (0.3 x 1 + 0.2 x 1) = 0.4 + 0.3333
-  assert.equal(evaluation.overall, 73.3);
+  // F1-gated: 0.8 x (0.5 + 0.3 x 1 + 0.2 x 1) = 0.8 x 1.0
+  assert.equal(evaluation.overall, 80);
 });
 
 test('one careful catch cannot dominate the overall score when two faults are missed', () => {
@@ -84,8 +85,8 @@ test('one careful catch cannot dominate the overall score when two faults are mi
     annotation(caseData.id, 'quad-03', 'sign-algebra', 100, null, 0)
   ]);
   assert.equal(evaluation.recall, 33.3);
-  // 0.5 x 0.5 + (1/3) x 0.5
-  assert.equal(evaluation.overall, 41.7);
+  // F1-gated: 0.5 x (0.5 + 0.3 x 1 + 0.2 x 1) = 0.5 x 1.0
+  assert.equal(evaluation.overall, 50);
 });
 
 test('catching every fault with correct type and full confidence yields a perfect overall score', () => {
@@ -301,12 +302,30 @@ test('recommendation chooses an unattempted case when no evidence exists', () =>
 });
 
 test('recommendation chooses practice for the weakest measured blind spot', () => {
-  const annotations = [annotation('algebra-quadratic-audit', 'quad-03', 'logical-leap')];
-  const recommendation = nextPracticeRecommendation(REDPEN_CASES, annotations, { 'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z' });
+  // A blind spot now needs at least 3 seeded faults of one type across revealed cases.
+  // Reveal enough cases to accumulate 3 sign-algebra faults, then miss them all.
+  const annotations = [
+    annotation('algebra-quadratic-audit', 'quad-03', 'logical-leap'),
+    annotation('chemistry-titration-audit', 'tit-05', 'logical-leap')
+  ];
+  const completedCases = {
+    'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z',
+    'chemistry-titration-audit': '2026-01-03T00:00:00.000Z',
+    'cs-positive-sum-audit': '2026-01-04T00:00:00.000Z'
+  };
+  const recommendation = nextPracticeRecommendation(REDPEN_CASES, annotations, completedCases);
   assert.equal(recommendation.kind, 'blind-spot');
   assert.equal(recommendation.type, 'sign-algebra');
   assert.ok(recommendation.caseId);
   assert.notEqual(recommendation.caseId, 'algebra-quadratic-audit');
+});
+
+test('a category with fewer than three seeded faults is not labeled a blind spot', () => {
+  // Two seeded sign-algebra faults in one revealed case is not enough evidence
+  // to call the category a blind spot.
+  const annotations = [annotation('algebra-quadratic-audit', 'quad-03', 'logical-leap')];
+  const recommendation = nextPracticeRecommendation(REDPEN_CASES, annotations, { 'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z' });
+  assert.equal(recommendation.kind, 'new-case');
 });
 
 test('recommendation chooses the next unopened case independently of its faults', () => {
@@ -556,10 +575,11 @@ test('mastery trajectory handles a zero-fault clean case without distorting catc
   assert.equal(withCleanOnly.cleanCasesCount, 1);
   assert.equal(withCleanOnly.latestCase.isCleanCase, true);
   assert.equal(withCleanOnly.latestCase.overall, 100);
-  assert.equal(withCleanOnly.overallDelta, 58.3);
+  // Clean cases are excluded from the score delta, so one faulty case alone gives no delta.
+  assert.equal(withCleanOnly.overallDelta, null);
   assert.equal(withCleanOnly.catchRateDelta, null);
   assert.equal(withCleanOnly.calibrationDelta, null);
-  assert.match(withCleanOnly.summary, /clean case/);
+  assert.match(withCleanOnly.summary, /clean case|score change/i);
 
   const threeCaseMarks = [
     ...marks,
@@ -575,6 +595,90 @@ test('mastery trajectory handles a zero-fault clean case without distorting catc
   assert.equal(acrossThree.completedCount, 3);
   assert.equal(acrossThree.cleanCasesCount, 1);
   assert.equal(acrossThree.history[1].isCleanCase, true);
+  // Two faulty cases (algebra and physics) produce a delta; the clean case is skipped.
+  assert.equal(acrossThree.overallDelta, 50);
   assert.equal(acrossThree.catchRateDelta, 66.7);
   assert.equal(acrossThree.calibrationDelta, 0);
+});
+
+test('F1 gating makes mark-all score strictly below one careful catch per faulty case', () => {
+  // Anti-gaming regression: marking every step as "logical leap" at 40% confidence must
+  // score below careful partial work (one perfect catch per faulty case, zero false alarms).
+  // Verified on the algebra case where logical-leap is not a widely accepted label.
+  const caseData = getCaseById('algebra-quadratic-audit');
+  const markAll = caseData.segments.map((segment, index) => (
+    annotation(caseData.id, segment.id, 'logical-leap', 40, null, index)
+  ));
+  const firstFault = caseData.segments.find((segment) => segment.fault);
+  const careful = [annotation(caseData.id, firstFault.id, firstFault.fault.type, 100, firstFault.fault.correction, 0)];
+  const allInScore = evaluateCaseAttempt(caseData, markAll).overall;
+  const carefulScore = evaluateCaseAttempt(caseData, careful).overall;
+  assert.ok(allInScore < carefulScore, `mark-all ${allInScore} should be below careful ${carefulScore}`);
+
+  // At portfolio level across all faulty cases, the same principle holds.
+  const faultyCases = REDPEN_CASES.filter((item) => item.segments.some((segment) => segment.fault));
+  const portfolioMarkAll = faultyCases.flatMap((item) => item.segments.map((segment, index) => (
+    annotation(item.id, segment.id, 'logical-leap', 40, null, index)
+  )));
+  const portfolioCareful = faultyCases.map((item) => {
+    const fault = item.segments.find((segment) => segment.fault);
+    return annotation(item.id, fault.id, fault.fault.type, 100, fault.fault.correction, 0);
+  });
+  const completedAll = Object.fromEntries(faultyCases.map((item) => [item.id, '2026-01-02T00:00:00.000Z']));
+  const portAllIn = evaluatePortfolio(REDPEN_CASES, portfolioMarkAll, completedAll).overall;
+  const portCareful = evaluatePortfolio(REDPEN_CASES, portfolioCareful, completedAll).overall;
+  assert.ok(portAllIn < portCareful, `portfolio mark-all ${portAllIn} should be below careful ${portCareful}`);
+});
+
+test('calibration feedback reports signed gap once five marks are graded', () => {
+  const physics = getCaseById('physics-projectile-audit');
+  // Fewer than 5 marks: no feedback.
+  assert.equal(calibrationFeedback([], REDPEN_CASES), null);
+  assert.equal(calibrationFeedback([
+    annotation(physics.id, 'proj-03', 'unit-mismatch', 90, null, 0)
+  ], REDPEN_CASES), null);
+
+  // 5 marks: 3 correct at 90%, 2 false alarms at 90%. Mean confidence 90, accuracy 60.
+  const marks = [
+    annotation(physics.id, 'proj-03', 'unit-mismatch', 90, null, 0),
+    annotation(physics.id, 'proj-05', 'conceptual-confusion', 90, null, 1),
+    annotation(physics.id, 'proj-07', 'boundary-error', 90, null, 2),
+    annotation(physics.id, 'proj-01', 'boundary-error', 90, null, 3),
+    annotation(physics.id, 'proj-02', 'boundary-error', 90, null, 4)
+  ];
+  const feedback = calibrationFeedback(marks, REDPEN_CASES);
+  assert.ok(feedback);
+  assert.equal(feedback.meanConfidence, 90);
+  assert.equal(feedback.accuracy, 60);
+  assert.equal(feedback.gap, 30);
+  assert.match(feedback.message, /overconfident by 30 points/);
+  assert.match(feedback.message, /90% sure/);
+  assert.match(feedback.message, /60% of the time/);
+});
+
+test('calibration feedback reports underconfident and well calibrated verdicts', () => {
+  const physics = getCaseById('physics-projectile-audit');
+  // Underconfident: 5 correct marks at 50% confidence. Mean 50, accuracy 100, gap -50.
+  const under = [
+    annotation(physics.id, 'proj-03', 'unit-mismatch', 50, null, 0),
+    annotation(physics.id, 'proj-05', 'conceptual-confusion', 50, null, 1),
+    annotation(physics.id, 'proj-07', 'boundary-error', 50, null, 2),
+    annotation('algebra-quadratic-audit', 'quad-03', 'sign-algebra', 50, null, 3),
+    annotation('algebra-quadratic-audit', 'quad-04', 'sign-algebra', 50, null, 4)
+  ];
+  const underFeedback = calibrationFeedback(under, REDPEN_CASES);
+  assert.equal(underFeedback.gap, -50);
+  assert.match(underFeedback.message, /underconfident by 50 points/);
+
+  // Well calibrated: 3 correct out of 5 at 60% confidence. Mean 60, accuracy 60, gap 0.
+  const wellCalibrated = [
+    annotation(physics.id, 'proj-03', 'unit-mismatch', 60, null, 0),
+    annotation(physics.id, 'proj-05', 'conceptual-confusion', 60, null, 1),
+    annotation(physics.id, 'proj-07', 'boundary-error', 60, null, 2),
+    annotation(physics.id, 'proj-01', 'boundary-error', 60, null, 3),
+    annotation(physics.id, 'proj-04', 'boundary-error', 60, null, 4)
+  ];
+  const wellFeedback = calibrationFeedback(wellCalibrated, REDPEN_CASES);
+  assert.equal(wellFeedback.gap, 0);
+  assert.match(wellFeedback.message, /well calibrated/);
 });

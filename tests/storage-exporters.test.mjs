@@ -9,6 +9,7 @@ import {
   saveProgressToStorage,
   loadProgressFromStorage,
   createMemoryStorage,
+  sanitizeStudentCode,
   REDPEN_STORAGE_KEY,
   REDPEN_PROGRESS_SCHEMA
 } from '../src/storage.js';
@@ -184,9 +185,14 @@ test('CSV export contains the promised header and annotation detail rows', () =>
 test('CSV export represents a completed zero-mark grading pass as case evidence', () => {
   const csv = buildCsvReport(REDPEN_CASES, [], { 'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z' });
   const lines = csv.trimEnd().split('\n');
-  assert.equal(lines.length, 2);
+  // Header + 1 completion row + 3 missed-fault rows (all 3 seeded faults were missed).
+  assert.equal(lines.length, 5);
   assert.match(lines[1], /^case-completion,algebra-quadratic-audit/);
   assert.match(lines[1], /pass finished/);
+  assert.match(lines[1], /score 0%, recall 0%, false alarms 0/);
+  const missedRows = lines.filter((line) => line.startsWith('missed-fault,'));
+  assert.equal(missedRows.length, 3);
+  for (const row of missedRows) assert.match(row, /missed fault/);
 });
 
 test('CSV export marks a clean-segment annotation as a false alarm', () => {
@@ -304,4 +310,94 @@ test('exports report a restrained pass on a clean case as a full score with unme
 test('exports name an accepted secondary type as such', () => {
   const mark = validAnnotation({ caseId: 'geometry-radians-audit', segmentId: 'geom-04', type: 'sign-algebra' });
   assert.match(buildCsvReport(REDPEN_CASES, [mark]), /,correct detection,accepted secondary type,/);
+});
+
+test('createEmptyProgress defaults theme to null so the OS color scheme applies on first load', () => {
+  const progress = createEmptyProgress();
+  assert.equal(progress.theme, null);
+});
+
+test('normalizeProgressRecord preserves a null theme and only accepts explicit dark or light', () => {
+  const unset = normalizeProgressRecord({ theme: null }, REDPEN_CASES);
+  assert.equal(unset.theme, null);
+  const dark = normalizeProgressRecord({ theme: 'dark' }, REDPEN_CASES);
+  assert.equal(dark.theme, 'dark');
+  const light = normalizeProgressRecord({ theme: 'light' }, REDPEN_CASES);
+  assert.equal(light.theme, 'light');
+  const invalid = normalizeProgressRecord({ theme: 'blue' }, REDPEN_CASES);
+  assert.equal(invalid.theme, null);
+});
+
+test('sanitizeStudentCode strips path separators, formula prefixes, and trims length', () => {
+  assert.equal(sanitizeStudentCode('period-3-row-7'), 'period-3-row-7');
+  assert.equal(sanitizeStudentCode('../../etc/passwd'), '....etcpasswd');
+  assert.equal(sanitizeStudentCode('=cmd'), 'cmd');
+  assert.equal(sanitizeStudentCode('+SUM(A1)'), 'SUM(A1)');
+  assert.equal(sanitizeStudentCode('@mention'), 'mention');
+  assert.equal(sanitizeStudentCode('a/b\\c:d*e?f"g<h>i|j'), 'abcdefghij');
+  assert.equal(sanitizeStudentCode('x'.repeat(100)).length, 64);
+  assert.equal(sanitizeStudentCode(null), '');
+  assert.equal(sanitizeStudentCode(42), '');
+});
+
+test('normalizeProgressRecord stores a sanitized student code', () => {
+  const progress = normalizeProgressRecord({ studentCode: '=HYPERLINK("bad")' }, REDPEN_CASES);
+  assert.equal(progress.studentCode, 'HYPERLINK(bad)');
+  const empty = normalizeProgressRecord({}, REDPEN_CASES);
+  assert.equal(empty.studentCode, '');
+});
+
+test('export filenames include the sanitized student code when set', () => {
+  assert.deepEqual(exportFileNames('2026-01-03', 'row-7'), {
+    csv: 'redpen-report-row-7-2026-01-03.csv',
+    json: 'redpen-report-row-7-2026-01-03.json',
+    markdown: 'redpen-report-row-7-2026-01-03.md'
+  });
+  assert.deepEqual(exportFileNames('2026-01-03', ''), {
+    csv: 'redpen-report-2026-01-03.csv',
+    json: 'redpen-report-2026-01-03.json',
+    markdown: 'redpen-report-2026-01-03.md'
+  });
+  assert.equal(exportFileNames('2026-01-03', '=bad/code').csv, 'redpen-report-bad-code-2026-01-03.csv');
+});
+
+test('CSV export includes the student code row when set', () => {
+  const csv = buildCsvReport(REDPEN_CASES, [validAnnotation()], {}, 'row-7');
+  const lines = csv.trimEnd().split('\n');
+  assert.equal(lines[1].startsWith('student_code,'), true);
+  assert.match(lines[1], /row-7/);
+});
+
+test('CSV export never leaks missed faults for unrevealed cases', () => {
+  // One annotation on an unrevealed case: no missed-fault rows may appear.
+  const csv = buildCsvReport(REDPEN_CASES, [validAnnotation()], {});
+  assert.doesNotMatch(csv, /^missed-fault,/m);
+  // Same annotation on a revealed case: missed-fault rows appear for the faults not caught.
+  const revealed = buildCsvReport(REDPEN_CASES, [validAnnotation()], { 'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z' });
+  assert.match(revealed, /^missed-fault,algebra-quadratic-audit,/m);
+});
+
+test('Markdown export lists missed faults for revealed cases only', () => {
+  const progress = normalizeProgressRecord({
+    annotations: [validAnnotation()],
+    completedCases: { 'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z' }
+  }, REDPEN_CASES);
+  const markdown = buildMarkdownReport(REDPEN_CASES, progress);
+  assert.match(markdown, /### Missed faults in Quadratic answer audit/);
+  // quad-03 was caught (validAnnotation targets it), so quad-04 and quad-06 are missed.
+  assert.match(markdown, /Step 4/);
+  assert.match(markdown, /Step 6/);
+  assert.doesNotMatch(markdown, /Step 3:/);
+});
+
+test('Markdown export includes the student code when set', () => {
+  const progress = normalizeProgressRecord({ studentCode: 'row-7', annotations: [] }, REDPEN_CASES);
+  const markdown = buildMarkdownReport(REDPEN_CASES, progress);
+  assert.match(markdown, /Student code: row-7/);
+});
+
+test('JSON export includes the student code when set', () => {
+  const progress = normalizeProgressRecord({ studentCode: 'row-7', annotations: [] }, REDPEN_CASES);
+  const report = JSON.parse(buildJsonReport(REDPEN_CASES, progress));
+  assert.equal(report.studentCode, 'row-7');
 });

@@ -397,8 +397,9 @@ test('the recommendation does not read the answer key of a case still in progres
   assert.equal(inProgress.kind, 'new-case');
   for (const name of typeNames) assert.equal(inProgress.message.includes(name), false, name);
 
-  // Citation hallucination is measured weak by a revealed case. Every other case that seeds it
-  // has been started, so nothing may be said about what those cases still hold.
+  // Citation hallucination has only 1 seeded fault in the revealed case, below the
+  // 3-fault blind-spot threshold, so no blind spot is declared and nothing may be
+  // said about what the in-progress cases still hold.
   const marks = [
     annotation('writing-crossing-passage-audit', 'civic-01', 'boundary-error', 80, 0),
     annotation('writing-crossing-passage-audit', 'civic-05', 'logical-leap', 80, 3),
@@ -406,10 +407,9 @@ test('the recommendation does not read the answer key of a case still in progres
     annotation('writing-lab-report-audit', 'labwrite-01', 'boundary-error', 80, 2)
   ];
   const recommendation = nextPracticeRecommendation(REDPEN_CASES, marks, { 'writing-crossing-passage-audit': '2026-01-02T00:00:00.000Z' });
-  assert.equal(recommendation.kind, 'review');
-  assert.equal(recommendation.type, 'citation-hallucination');
-  assert.equal(recommendation.caseId, 'statistics-sleep-survey-audit');
+  assert.equal(recommendation.kind, 'new-case');
   assert.doesNotMatch(recommendation.message, /uncaught evidence|every case seeding it has revealed/);
+  for (const name of typeNames) assert.equal(recommendation.message.includes(name), false, name);
 });
 
 test('the JSON export carries no seeded total for a case still in progress', () => {
@@ -489,7 +489,7 @@ test('the Markdown export shows no seeded total for a case still in progress', (
   assert.ok(lines.includes('| Recall | not measured |'));
   assert.ok(lines.includes('| False alarm rate | not measured |'));
   assert.ok(lines.includes('| Error-Catch Calibration | not measured |'));
-  const blindSpotHeader = lines.indexOf('| Error type | Caught | Seeded in revealed cases | Catch rate | Wrong type marks | False alarms |');
+  const blindSpotHeader = lines.indexOf('| Error type | Caught and typed | Seeded in revealed cases | Catch rate | Wrong type marks | False alarms |');
   assert.notEqual(blindSpotHeader, -1);
   const rows = lines.slice(blindSpotHeader + 2, blindSpotHeader + 8);
   assert.equal(rows.length, 6);

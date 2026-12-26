@@ -9,7 +9,8 @@ export function createEmptyProgress(now = '1970-01-01T00:00:00.000Z') {
     version: 1,
     updatedAt: now,
     activeCaseId: null,
-    theme: 'light',
+    theme: null,
+    studentCode: '',
     annotations: [],
     completedCases: {},
     completionOrder: [],
@@ -19,6 +20,15 @@ export function createEmptyProgress(now = '1970-01-01T00:00:00.000Z') {
 
 function validTimestamp(value) {
   return typeof value === 'string' && Number.isFinite(Date.parse(value));
+}
+
+export function sanitizeStudentCode(value) {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/[\\/:*?"<>|]/g, '')
+    .replace(/^\s*[=+\-@]/, '')
+    .slice(0, 64)
+    .trim();
 }
 
 export function normalizeAnnotationRecord(value, cases = null) {
@@ -45,6 +55,7 @@ export function normalizeProgressRecord(raw, cases = null) {
   if (!raw || typeof raw !== 'object') return empty;
   const progress = createEmptyProgress(validTimestamp(raw.updatedAt) ? new Date(raw.updatedAt).toISOString() : empty.updatedAt);
   if (raw.theme === 'dark' || raw.theme === 'light') progress.theme = raw.theme;
+  if (typeof raw.studentCode === 'string') progress.studentCode = sanitizeStudentCode(raw.studentCode);
   const validCaseIds = Array.isArray(cases) ? new Set(cases.map((item) => item.id)) : null;
   if (typeof raw.activeCaseId === 'string' && (!validCaseIds || validCaseIds.has(raw.activeCaseId))) {
     progress.activeCaseId = raw.activeCaseId;

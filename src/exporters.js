@@ -1,4 +1,4 @@
-import { evaluatePortfolio, annotationOutcome, blindSpotCaughtLabel, unfinishedMarksLabel } from './scoring.js';
+import { evaluatePortfolio, evaluateCaseAttempt, annotationOutcome, blindSpotCaughtLabel, unfinishedMarksLabel } from './scoring.js';
 import { rubricTermsLabel } from './correction.js';
 import { errorTypeById } from './taxonomy.js';
 
@@ -62,38 +62,78 @@ function annotationRows(cases, annotations) {
   return rows;
 }
 
-function completionRows(cases, completedCases) {
+function completionRows(cases, completedCases, annotations) {
   return (cases || [])
     .filter((caseData) => completedCases && completedCases[caseData.id])
-    .map((caseData) => ({
-      caseId: caseData.id,
-      caseTitle: caseData.title,
-      subject: caseData.subject,
-      segmentId: '',
-      segmentLabel: 'case pass',
-      chosenTypeName: '',
-      expectedTypeName: '',
-      detection: 'pass finished',
-      typeResult: 'not applicable',
-      rubricTermsMatched: null,
-      rubricTermsTotal: null,
-      correction: '',
-      confidence: '',
-      source: 'completion',
-      at: completedCases[caseData.id]
-    }));
+    .map((caseData) => {
+      const evaluation = evaluateCaseAttempt(caseData, annotations || []);
+      return {
+        caseId: caseData.id,
+        caseTitle: caseData.title,
+        subject: caseData.subject,
+        segmentId: '',
+        segmentLabel: 'case pass',
+        chosenTypeName: '',
+        expectedTypeName: '',
+        detection: 'pass finished',
+        typeResult: 'not applicable',
+        rubricTermsMatched: null,
+        rubricTermsTotal: null,
+        correction: `score ${evaluation.overall}%, recall ${evaluation.recall === null ? 'not measured' : `${evaluation.recall}%`}, false alarms ${evaluation.falsePositives}`,
+        confidence: '',
+        source: 'completion',
+        at: completedCases[caseData.id]
+      };
+    });
 }
 
-export function buildCsvReport(cases, annotations, completedCases = {}) {
+// One row per missed fault, but only for cases whose answers have been revealed. An unrevealed
+// case must never leak its answer key into an export.
+function missedFaultRows(cases, completedCases, annotations) {
+  const rows = [];
+  for (const caseData of cases || []) {
+    if (!completedCases || !completedCases[caseData.id]) continue;
+    const evaluation = evaluateCaseAttempt(caseData, annotations || []);
+    for (const segment of caseData.segments) {
+      if (!segment.fault) continue;
+      const annotation = (annotations || []).find((item) => item.caseId === caseData.id && item.segmentId === segment.id);
+      if (annotation) continue;
+      rows.push({
+        caseId: caseData.id,
+        caseTitle: caseData.title,
+        subject: caseData.subject,
+        segmentId: segment.id,
+        segmentLabel: segment.label,
+        chosenTypeName: '',
+        expectedTypeName: errorTypeById(segment.fault.type)?.shortName || segment.fault.type,
+        detection: 'missed fault',
+        typeResult: 'not applicable',
+        rubricTermsMatched: null,
+        rubricTermsTotal: null,
+        correction: segment.fault.correction,
+        confidence: '',
+        source: 'revealed',
+        at: completedCases[caseData.id]
+      });
+    }
+  }
+  return rows;
+}
+
+export function buildCsvReport(cases, annotations, completedCases = {}, studentCode = '') {
   const header = [
     'record_type', 'case_id', 'case_title', 'subject', 'segment_id', 'segment_label', 'chosen_type',
     'expected_type', 'detection', 'type_result', 'rubric_terms_matched', 'rubric_terms_listed', 'confidence',
     'source', 'timestamp', 'correction'
   ];
   const lines = [header.map(escapeCsvCell).join(',')];
+  if (studentCode) {
+    lines.push(['student_code', '', '', '', '', '', '', '', '', '', '', '', '', '', '', studentCode].map(escapeCsvCell).join(','));
+  }
   const rows = [
     ...annotationRows(cases, annotations).map((row) => ['annotation', row]),
-    ...completionRows(cases, completedCases).map((row) => ['case-completion', row])
+    ...completionRows(cases, completedCases, annotations).map((row) => ['case-completion', row]),
+    ...missedFaultRows(cases, completedCases, annotations).map((row) => ['missed-fault', row])
   ];
   for (const [recordType, row] of rows) {
     lines.push([
@@ -125,8 +165,9 @@ export function buildJsonReport(cases, progress, generatedAt = '1970-01-01T00:00
   return JSON.stringify({
     schema: 'redpen-report/v2',
     generatedAt,
+    studentCode: progress.studentCode || '',
     privacy: 'All annotations and scoring evidence are local to the exporting browser.',
-    scoring: 'The overall score uses detection, error type, and confidence. Rubric term counts are a word search on the written repair and are not scored.',
+    scoring: 'The overall score uses detection F1 as a gate on error type and confidence. Rubric term counts are a word search on the written repair and are not scored.',
     // Counts of faults and marks cover revealed cases, as caughtFaults does. Marks waiting in a case
     // still in progress are listed apart, the same way the blind spots list them.
     summary: {
@@ -177,6 +218,10 @@ export function buildMarkdownReport(cases, progress, generatedAt = '1970-01-01T0
   const lines = [];
   lines.push('# Redpen local grading report');
   lines.push('');
+  if (progress.studentCode) {
+    lines.push(`Student code: ${escapeMarkdownCell(progress.studentCode)}`);
+    lines.push('');
+  }
   lines.push(`Generated ${escapeMarkdownCell(generatedAt)}. This report is generated locally in the browser and is not transmitted.`);
   lines.push('');
   lines.push('## Calibration summary');
@@ -195,7 +240,7 @@ export function buildMarkdownReport(cases, progress, generatedAt = '1970-01-01T0
   lines.push('');
   lines.push('## Blind spots');
   lines.push('');
-  lines.push('| Error type | Caught | Seeded in revealed cases | Catch rate | Wrong type marks | False alarms |');
+  lines.push('| Error type | Caught and typed | Seeded in revealed cases | Catch rate | Wrong type marks | False alarms |');
   lines.push('| --- | ---: | ---: | ---: | ---: | ---: |');
   for (const spot of portfolio.blindSpots) {
     lines.push(`| ${escapeMarkdownCell(spot.name)} | ${escapeMarkdownCell(blindSpotCaughtLabel(spot))} | ${spot.seeded} | ${markdownRate(spot.untested ? null : spot.catchPercent)} | ${spot.wrongType} | ${spot.falseFlags} |`);
@@ -215,6 +260,21 @@ export function buildMarkdownReport(cases, progress, generatedAt = '1970-01-01T0
     for (const evaluation of portfolio.evaluations) {
       const revealed = Boolean(completedCases[evaluation.caseId]);
       lines.push(`| ${escapeMarkdownCell(evaluation.title)} | ${markdownRate(revealed ? evaluation.overall : null)} | ${markdownRate(evaluation.precision)} | ${markdownRate(revealed ? evaluation.recall : null)} | ${markdownRate(evaluation.typeAccuracy)} | ${rubricTermsLabel(evaluation.rubricTermsMatched, evaluation.rubricTermsTotal).toLowerCase()} | ${revealed ? 'yes' : 'no'} |`);
+    }
+    // List missed faults for revealed cases only, so an unrevealed answer key never leaks.
+    for (const evaluation of portfolio.evaluations) {
+      if (!completedCases[evaluation.caseId]) continue;
+      const caseData = (cases || []).find((item) => item.id === evaluation.caseId);
+      if (!caseData) continue;
+      const missed = caseData.segments.filter((segment) => segment.fault && evaluation.missed.includes(segment.id));
+      if (!missed.length) continue;
+      lines.push('');
+      lines.push(`### Missed faults in ${escapeMarkdownCell(evaluation.title)}`);
+      lines.push('');
+      for (const segment of missed) {
+        const type = errorTypeById(segment.fault.type);
+        lines.push(`- ${escapeMarkdownCell(segment.label)}: ${escapeMarkdownCell(type ? type.shortName : segment.fault.type)}. ${escapeMarkdownCell(segment.fault.correction)}`);
+      }
     }
   }
   lines.push('');
@@ -240,12 +300,14 @@ export function buildMarkdownReport(cases, progress, generatedAt = '1970-01-01T0
   return lines.join('\n');
 }
 
-export function exportFileNames(dateStamp = 'session') {
+export function exportFileNames(dateStamp = 'session', studentCode = '') {
   const safe = String(dateStamp).replace(/[^a-z0-9-]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'session';
+  const code = String(studentCode || '').replace(/[^a-z0-9-]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase();
+  const base = code ? `redpen-report-${code}-${safe}` : `redpen-report-${safe}`;
   return Object.freeze({
-    csv: `redpen-report-${safe}.csv`,
-    json: `redpen-report-${safe}.json`,
-    markdown: `redpen-report-${safe}.md`
+    csv: `${base}.csv`,
+    json: `${base}.json`,
+    markdown: `${base}.md`
   });
 }
 

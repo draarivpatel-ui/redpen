@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { REDPEN_CASES, caseSwitcherLabel, getFaultySegments } from '../src/cases.js';
-
 const HTML = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const APP = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 const CSS = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
@@ -99,4 +98,36 @@ test('index.html wraps the export buttons in a details dropdown that stays open 
   assert.ok(/matchMedia\('\(min-width: 641px\)'\)/.test(APP), 'the desktop breakpoint query is missing');
   assert.ok(/dom\.exportMenu\.setAttribute\('open', ''\)/.test(APP), 'the menu is not opened on desktop');
   assert.ok(/dom\.exportMenu\.removeAttribute\('open'\)/.test(APP), 'the menu is not closed on mobile');
+});
+
+test('source packet details ship open by default and print styles never hide them', () => {
+  assert.ok(/<details class="source-details" open>/.test(HTML), 'source details is not shipped open');
+  // The print hide list must not contain .source-details:not([open]).
+  const printBlock = CSS.slice(CSS.indexOf('@media print'));
+  assert.ok(!/\.source-details:not\(\[open\]\)/.test(printBlock), 'print styles still hide closed source details');
+  // beforeprint forces source details open and afterprint restores state.
+  assert.ok(/addEventListener\('beforeprint'/.test(APP), 'beforeprint handler is missing');
+  assert.ok(/addEventListener\('afterprint'/.test(APP), 'afterprint handler is missing');
+});
+
+test('civic case source packet includes the fourteen falls detail', () => {
+  const civic = REDPEN_CASES.find((item) => item.id === 'writing-crossing-passage-audit');
+  assert.ok(civic, 'civic case is missing');
+  const packetText = civic.sourcePacket.join(' ');
+  assert.ok(packetText.includes('fourteen falls'), 'source packet is missing the fourteen falls detail');
+});
+
+test('app.js requires explicit confidence interaction before submitting a grade', () => {
+  assert.ok(/confidence\.min = '50'/.test(APP), 'confidence slider minimum is not 50');
+  assert.ok(/confidence\.max = '100'/.test(APP), 'confidence slider maximum is not 100');
+  assert.ok(/state\.confidenceTouched/.test(APP), 'confidence touched state is not tracked');
+  assert.ok(/!state\.confidenceTouched/.test(APP), 'submit does not check whether confidence was chosen');
+  assert.ok(/confidence-guidance/.test(APP), 'confidence guidance element is missing');
+});
+
+test('app.js always asks for confirmation before finishing a case', () => {
+  // requestFinishCase must not call finishActiveCase directly; it always shows the prompt.
+  const requestBody = APP.slice(APP.indexOf('function requestFinishCase'));
+  const directFinish = /if \(!finishNeedsConfirmation[\s\S]{0,80}?finishActiveCase\(\);[\s\S]{0,80}?return;/.test(requestBody);
+  assert.ok(!directFinish, 'requestFinishCase still bypasses confirmation when marks exist');
 });

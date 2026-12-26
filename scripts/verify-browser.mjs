@@ -674,7 +674,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   expect(initial.cases === CASE_COUNT, `expected ${CASE_COUNT} cases, got ${initial.cases}`);
   expect(initial.segments >= 6, `expected at least 6 segments, got ${initial.segments}`);
   expect(initial.graderEmpty, 'grader empty state did not render');
-  expect(initial.sourceOpen === false, 'source packet is expanded on the initial worksheet');
+  expect(initial.sourceOpen === true, 'source packet is not expanded on the initial worksheet');
   expect(initial.entryCues === 0, `initial worksheet has a biased entry cue on ${initial.entryCues} steps`);
   expect(initial.verdict.includes('Select a step you would challenge.'), `initial verdict prompt mismatch ${initial.verdict}`);
   expect(initial.caseStatuses.length === CASE_COUNT && initial.caseStatuses.every((status) => status === 'Not graded yet'), `initial case status copy mismatch ${JSON.stringify(initial.caseStatuses)}`);
@@ -940,6 +940,9 @@ async function verifyCoreFlow(cdp, label, options = {}) {
     const correction = document.querySelector('#correction-input');
     correction.value = 'This step should be checked against the original equation before it is trusted.';
     correction.dispatchEvent(new Event('input', { bubbles: true }));
+    const confidence = document.querySelector('#confidence-input');
+    confidence.value = '55';
+    confidence.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   })()`);
   await evaluate(cdp, `document.querySelector('#grader-content form.grader-form').requestSubmit()`);
@@ -953,8 +956,10 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   await checkContrast(cdp, expect, 'false alarm');
   const afterFalseAlarm = await evaluate(cdp, `document.querySelector('.case-result-card')?.textContent || ''`);
   expect(/1 fault caught · 1 false alarm · 0 wrong type marks/.test(afterFalseAlarm), `case results do not show the false alarm made before a reveal: ${afterFalseAlarm}`);
-
   await evaluate(cdp, `document.querySelector('#finish-case').click()`);
+
+  await waitFor(cdp, `document.querySelector('#finish-confirm').hidden === false`, `${label} finish confirmation for marked case`);
+  await evaluate(cdp, `document.querySelector('#finish-confirm-accept').click()`);
   await waitFor(cdp, `document.querySelectorAll('.missed-detail').length >= 1`, `${label} missed fault reveal`);
   const scoreText = await evaluate(cdp, `document.querySelector('#score-overall')?.textContent || ''`);
   expect(/^\d+(?:\.\d+)?%$/.test(scoreText), `overall score did not render as a percent: ${scoreText}`);
@@ -974,7 +979,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   expect(revealed.notice === 0, `hidden fault notice is still shown after reveal ${JSON.stringify(revealed)}`);
   expect(/1\/3 faults caught/.test(revealed.status), `case list does not show the total after reveal ${JSON.stringify(revealed)}`);
   expect(/1\/3 faults caught/.test(revealed.result), `case results do not show the total after reveal ${JSON.stringify(revealed)}`);
-  expect(revealed.promptHidden, 'a case with marks asked for confirmation before finishing');
+  expect(revealed.promptHidden, 'finish confirmation stayed open after accepting');
 
   // The reveal is what makes the seeded totals and the rates reportable.
   await checkContrast(cdp, expect, 'reveal');
@@ -997,8 +1002,8 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   const revealedRates = await keyDependentState();
   expect(revealedRates.recall === '33.3%', `recall after the reveal expected 33.3%, got ${revealedRates.recall}`);
   expect(revealedRates.falseAlarm === '75%', `false-alarm avoidance after the reveal expected 75%, got ${revealedRates.falseAlarm}`);
-  expect(revealedRates.rows.includes('Sign / algebra | 1/2 | 50%, blind spot | 0 | 0'), `error type table after the reveal ${JSON.stringify(revealedRates.rows)}`);
-  expect(revealedRates.rows.includes('Logical leap | 0/1 | 0%, blind spot | 0 | 0'), `error type table after the reveal ${JSON.stringify(revealedRates.rows)}`);
+  expect(revealedRates.rows.includes('Sign / algebra | 1/2 | 50% | 0 | 0'), `error type table after the reveal ${JSON.stringify(revealedRates.rows)}`);
+  expect(revealedRates.rows.includes('Logical leap | 0/1 | 0% | 0 | 0'), `error type table after the reveal ${JSON.stringify(revealedRates.rows)}`);
   expect(revealedRates.rows.includes('Boundary error | untested | not measured | 0 | 1'), `error type table after the reveal ${JSON.stringify(revealedRates.rows)}`);
   expect(revealedRates.note === '', `waiting note is still shown after every started case was revealed: ${revealedRates.note}`);
 
@@ -1161,6 +1166,9 @@ async function verifyCoreFlow(cdp, label, options = {}) {
     input.checked = true;
     input.dispatchEvent(new Event('change', { bubbles: true }));
     document.querySelector('#correction-input').value = 'The y coordinate is wrong here and one half proves that sine is the x coordinate.';
+    const confidence = document.querySelector('#confidence-input');
+    confidence.value = '85';
+    confidence.dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('#grader-content form.grader-form').requestSubmit();
     return true;
   })()`);
@@ -1311,6 +1319,9 @@ async function verifyCoreFlow(cdp, label, options = {}) {
     document.querySelector('[data-segment-id="proj-03"] .segment-select').click();
     document.querySelector('input[value="sign-algebra"]').click();
     document.querySelector('#correction-input').value = 'Convert metres to centimetres by multiplying by 100.';
+    const confidence = document.querySelector('#confidence-input');
+    confidence.value = '70';
+    confidence.dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('.grader-form').requestSubmit();
   })()`);
   expect(await evaluate(cdp, `Boolean(document.querySelector('.status-wrong-type'))`), 'wrong type stamp did not appear');
@@ -1463,7 +1474,7 @@ async function verifyLayoutOnly(cdp, label, options = {}) {
       return { id: card.dataset.segmentId, top: Math.round(rect.top), bottom: Math.round(rect.bottom) };
     })
   }))()`);
-  check(failures, audit.sourceOpen === false, `${label}: source packet is expanded`);
+  check(failures, audit.sourceOpen === true, `${label}: source packet is not expanded`);
   check(failures, audit.entryCues === 0, `${label}: biased entry cue appears on ${audit.entryCues} steps`);
   check(failures, audit.verdict.includes('Select a step you would challenge.'), `${label}: initial verdict prompt mismatch ${audit.verdict}`);
   check(failures, audit.viewportWidth > 768 || audit.workspaceTop < audit.sidebarTop, `${label}: worksheet does not precede the case directory ${JSON.stringify(audit)}`);

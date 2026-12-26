@@ -95,8 +95,10 @@ export const HEADLINE_WEIGHTS = Object.freeze({ detection: 0.5, type: 0.3, calib
 // things only: which steps were marked, how they were classified, and how confident each mark was.
 // The written repair is never an input, because a word search cannot judge an explanation.
 //
-// With seeded faults, detection is F1. Type accuracy and calibration are multiplied by recall, so
-// one sure catch cannot hide missed faults and marks that catch nothing earn nothing.
+// With seeded faults, the whole score is gated by detection F1. Type accuracy and calibration
+// earn their weight only inside that gate, so marking every step cannot outscore careful partial
+// work: false alarms lower precision and so lower F1, and missed faults lower recall and so lower
+// F1. Marks that catch nothing earn nothing because F1 is zero.
 //
 // Without seeded faults, F1 and type accuracy have no meaning. The share of clean steps left
 // unmarked stands in for both, and leaving every step unmarked is the perfect answer.
@@ -110,7 +112,7 @@ export function headlineScore01({ faults, clean, marks, caught, typeCorrect, fal
   const precision = ratio(caught, marks);
   const recall = ratio(caught, faults);
   const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
-  return (detection * f1) + (recall * ((type * ratio(typeCorrect, caught)) + (calibration * calibration01)));
+  return f1 * (detection + (type * ratio(typeCorrect, caught)) + (calibration * calibration01));
 }
 
 export function evaluateCaseAttempt(caseData, annotations) {
@@ -208,6 +210,36 @@ export function evaluateCaseAttempt(caseData, annotations) {
   });
 }
 
+// Signed calibration feedback, shown once at least five marks have been graded. It compares the
+// mean confidence the student reported with the share of marks that were actually right, and
+// names the direction of the gap in plain language.
+export function calibrationFeedback(annotations, cases) {
+  const graded = (annotations || []).filter((annotation) => {
+    if (!annotation) return false;
+    const caseData = (cases || []).find((item) => item.id === annotation.caseId);
+    if (!caseData) return false;
+    return caseData.segments.some((segment) => segment.id === annotation.segmentId);
+  });
+  if (graded.length < 5) return null;
+  let confidenceSum = 0;
+  let correctCount = 0;
+  for (const annotation of graded) {
+    const caseData = cases.find((item) => item.id === annotation.caseId);
+    const segment = caseData.segments.find((item) => item.id === annotation.segmentId);
+    confidenceSum += clampConfidence(annotation.confidence);
+    if (segment && segment.fault) correctCount += 1;
+  }
+  const meanConfidence = Math.round(confidenceSum / graded.length);
+  const accuracy = Math.round((correctCount / graded.length) * 100);
+  const gap = meanConfidence - accuracy;
+  let verdict;
+  if (gap > 3) verdict = `overconfident by ${gap} points`;
+  else if (gap < -3) verdict = `underconfident by ${Math.abs(gap)} points`;
+  else verdict = 'well calibrated';
+  const message = `You averaged ${meanConfidence}% sure and were right ${accuracy}% of the time: ${verdict}.`;
+  return Object.freeze({ meanConfidence, accuracy, gap, verdict, message, gradedMarks: graded.length });
+}
+
 export function attemptedCaseIds(annotations, completedCases = {}) {
   const ids = [];
   const seen = new Set();
@@ -270,7 +302,7 @@ export function computeBlindSpots(cases, annotations, completedCases = {}) {
       unfinishedCaught,
       catchRate,
       catchPercent: round1(catchRate * 100),
-      blindSpot: seeded > 0 && catchRate < 0.67,
+      blindSpot: seeded >= 3 && catchRate < 0.67,
       untested: seeded === 0
     });
   });
@@ -525,7 +557,7 @@ export function computeMasteryTrajectory(cases, annotations, completedCases = {}
       strongestCategory: null,
       weakestCategory: null,
       categoriesTied: false,
-      summary: 'Complete and reveal at least 2 cases to track calibration change from your first case to your latest.',
+      summary: 'Complete and reveal at least 2 cases to track score change from your first case to your latest. Cases differ in difficulty.',
       practiceFocus: 'No fault categories measured yet.'
     });
   }
@@ -557,23 +589,34 @@ export function computeMasteryTrajectory(cases, annotations, completedCases = {}
       strongestCategory,
       weakestCategory,
       categoriesTied,
-      summary: `Baseline set on ${firstCase.title} at ${firstCase.overall}%. Complete and reveal 1 more case to measure trajectory.`,
+      summary: `Baseline set on ${firstCase.title} at ${firstCase.overall}%. Complete and reveal 1 more case to measure score change. Cases differ in difficulty.`,
       practiceFocus
     });
   }
 
-  const overallDelta = round1(latestCase.overall - firstCase.overall);
+  // The overall delta compares the first and latest revealed cases that have seeded faults.
+  // A zero-fault clean case is scored on restraint, not on fault detection, so including it
+  // would compare unlike measures.
+  const faultHistory = history.filter((entry) => !entry.isCleanCase);
+  const deltaFirst = faultHistory[0] || firstCase;
+  const deltaLatest = faultHistory[faultHistory.length - 1] || latestCase;
+  const overallDelta = faultHistory.length >= 2
+    ? round1(deltaLatest.overall - deltaFirst.overall)
+    : null;
   const catchRateDelta = faultyHistory.length >= 2
     ? round1(faultyHistory[faultyHistory.length - 1].recall - faultyHistory[0].recall)
     : null;
   const calibrationDelta = calibratedHistory.length >= 2
     ? round1(calibratedHistory[calibratedHistory.length - 1].calibrationScore - calibratedHistory[0].calibrationScore)
     : null;
-  const direction = overallDelta > 0 ? 'improved' : overallDelta < 0 ? 'declined' : 'steady';
+  const direction = overallDelta === null ? 'unmeasured' : overallDelta > 0 ? 'improved' : overallDelta < 0 ? 'declined' : 'steady';
 
-  const parts = [
-    `Across ${history.length} revealed cases, calibration moved from ${firstCase.overall}% (${firstCase.title}) to ${latestCase.overall}% (${latestCase.title}), a change of ${formatDeltaPoints(overallDelta)}.`
-  ];
+  const parts = [];
+  if (overallDelta !== null) {
+    parts.push(`Across ${history.length} revealed cases, the score moved from ${deltaFirst.overall}% (${deltaFirst.title}) to ${deltaLatest.overall}% (${deltaLatest.title}), a change of ${formatDeltaPoints(overallDelta)}. Cases differ in difficulty.`);
+  } else {
+    parts.push(`Across ${history.length} revealed cases, a score change needs at least 2 cases with seeded faults. Cases differ in difficulty.`);
+  }
   if (catchRateDelta !== null) {
     parts.push(`Fault catch rate moved from ${faultyHistory[0].recall}% to ${faultyHistory[faultyHistory.length - 1].recall}% (${formatDeltaPoints(catchRateDelta)}).`);
   } else if (cleanCasesCount > 0) {

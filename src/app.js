@@ -1,9 +1,9 @@
 import { REDPEN_CASES, getCaseById, seededFaultSummary, caseSwitcherLabel } from './cases.js';
 import { ERROR_TYPES, errorTypeById } from './taxonomy.js';
-import { evaluateCaseAttempt, evaluatePortfolio, nextPracticeRecommendation, annotationOutcome, caughtFaultLabel, clampConfidence, finishNeedsConfirmation, latestLockedAnnotation, blindSpotCaughtLabel, unfinishedCatchLabel, unfinishedMarksLabel, countLabel, computeMasteryTrajectory, formatDeltaPoints } from './scoring.js';
+import { evaluateCaseAttempt, evaluatePortfolio, nextPracticeRecommendation, annotationOutcome, caughtFaultLabel, clampConfidence, latestLockedAnnotation, latestAnnotationsBySegment, blindSpotCaughtLabel, unfinishedCatchLabel, unfinishedMarksLabel, countLabel, computeMasteryTrajectory, formatDeltaPoints, calibrationFeedback } from './scoring.js';
 import { rubricTermsLabel } from './correction.js';
 import { radarPolygonPoints, radarRingPoints, radarAxisLines, radarPoint, blindSpotSummary } from './radar.js';
-import { loadProgressFromStorage, saveProgressToStorage, REDPEN_STORAGE_KEY } from './storage.js';
+import { loadProgressFromStorage, saveProgressToStorage, sanitizeStudentCode, REDPEN_STORAGE_KEY } from './storage.js';
 import { buildCsvReport, buildJsonReport, buildMarkdownReport, exportFileNames } from './exporters.js';
 import { JUDGE_DEMO_SCRIPT, createDemoAnnotation } from './demo.js';
 
@@ -16,6 +16,7 @@ const state = {
   activeCaseId: CASES[0].id,
   selectedSegmentId: null,
   selectedType: null,
+  confidenceTouched: false,
   finishPromptCaseId: null,
   caseRevealed: {},
   viewMode: 'student',
@@ -160,13 +161,14 @@ function makeButton(className, text, onClick, attributes = {}) {
 function initialize() {
   for (const id of [
     'theme-toggle', 'demo-button', 'export-menu', 'export-json', 'export-csv', 'export-markdown', 'reset-progress',
+    'student-code', 'print-worksheet',
     'case-list', 'case-list-cue', 'storage-state', 'case-title', 'back-to-step', 'case-prompt', 'case-code', 'source-packet', 'fault-distribution',
     'mobile-case-select',
     'segments', 'finish-case', 'finish-confirm', 'finish-confirm-accept', 'finish-confirm-cancel',
     'grader-content', 'feedback-panel', 'demo-banner', 'demo-note', 'catch-first-error', 'return-student',
     'score-overall', 'score-precision', 'score-recall', 'score-type', 'score-terms', 'score-calibration',
     'score-false-alarm', 'radar-chart', 'radar-summary', 'type-table-body', 'type-table-note', 'trajectory-content', 'case-results', 'recommendation',
-    'evidence-mode', 'live-region', 'sw-state'
+    'evidence-mode', 'live-region', 'sw-state', 'calibration-heading', 'calibration-feedback'
   ]) {
     dom[id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())] = byId(id);
   }
@@ -178,8 +180,48 @@ function initialize() {
   syncExportMenu();
   bindStaticControls();
   buildMobileCaseSwitcher();
+  bindPrintHandlers();
+  bindStorageSync();
   renderAll();
   registerServiceWorker();
+}
+
+// Source packets always print, even when the student collapsed the details element on screen.
+// The beforeprint handler forces every source details open and the afterprint handler restores
+// the exact prior state, so printing never changes what the student sees afterward.
+function bindPrintHandlers() {
+  let forcedOpen = [];
+  window.addEventListener('beforeprint', () => {
+    forcedOpen = [];
+    for (const details of document.querySelectorAll('details.source-details')) {
+      if (!details.open) {
+        forcedOpen.push(details);
+        details.open = true;
+      }
+    }
+  });
+  window.addEventListener('afterprint', () => {
+    for (const details of forcedOpen) details.open = false;
+    forcedOpen = [];
+  });
+}
+
+// When another tab writes progress, reload it cleanly so two tabs never overwrite each other.
+function bindStorageSync() {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORE_KEY || state.viewMode === 'demo') return;
+    state.progress = safeLoadProgress();
+    if (!getCaseById(state.progress.activeCaseId)) state.progress.activeCaseId = CASES[0].id;
+    state.activeCaseId = state.progress.activeCaseId;
+    state.selectedSegmentId = null;
+    state.selectedType = null;
+    state.confidenceTouched = false;
+    state.finishPromptCaseId = null;
+    applyTheme(state.progress.theme || preferredTheme(), Boolean(state.progress.theme));
+    if (dom.studentCode) dom.studentCode.value = state.progress.studentCode || '';
+    renderAll();
+    announce('Local evidence refreshed from another tab.');
+  });
 }
 
 function restoreLockedSelection() {
@@ -270,6 +312,16 @@ function bindStaticControls() {
     }
   }
   dom.resetProgress.addEventListener('click', resetStudentProgress);
+  if (dom.studentCode) {
+    dom.studentCode.value = state.progress.studentCode || '';
+    dom.studentCode.addEventListener('input', () => {
+      state.progress.studentCode = sanitizeStudentCode(dom.studentCode.value);
+      persistProgress();
+    });
+  }
+  if (dom.printWorksheet) {
+    dom.printWorksheet.addEventListener('click', () => window.print());
+  }
   dom.finishCase.addEventListener('click', requestFinishCase);
   dom.finishConfirmCancel.addEventListener('click', () => dismissFinishPrompt(true));
   dom.finishConfirmAccept.addEventListener('click', () => {
@@ -376,6 +428,7 @@ function selectCase(caseId) {
   state.activeCaseId = caseId;
   state.selectedSegmentId = null;
   state.selectedType = null;
+  state.confidenceTouched = false;
   state.finishPromptCaseId = null;
   if (state.viewMode === 'student') {
     state.progress.activeCaseId = caseId;
@@ -417,7 +470,7 @@ function renderFaultDistribution(caseData) {
   if (!summary.revealed) {
     const hidden = document.createElement('p');
     hidden.className = 'distribution-hidden';
-    hidden.textContent = 'The number and types of seeded faults stay hidden until you finish this case. An answer can have no fault at all.';
+    hidden.textContent = 'The number and types of seeded faults stay hidden until you finish this case. An answer can have no fault at all. A step is faulty if its claim or its reasoning is wrong.';
     dom.faultDistribution.appendChild(hidden);
     return;
   }
@@ -445,10 +498,24 @@ function renderFaultDistribution(caseData) {
 
 function renderFinishPrompt(caseData) {
   const open = state.finishPromptCaseId === caseData.id
-    && !caseIsRevealed(caseData.id)
-    && finishNeedsConfirmation(caseData, activeAnnotations());
+    && !caseIsRevealed(caseData.id);
   if (!open) state.finishPromptCaseId = null;
   dom.finishConfirm.hidden = !open;
+  if (open) {
+    const marked = latestAnnotationsBySegment(activeAnnotations(), caseData.id).size;
+    const title = byId('finish-confirm-title');
+    const text = byId('finish-confirm-text');
+    const accept = byId('finish-confirm-accept');
+    if (marked === 0) {
+      title.textContent = 'Finish this case with no marks?';
+      text.textContent = 'Finishing now records your verdict that every step is correct. That is the perfect answer when the case has no seeded fault, and it scores zero when the case has any. The case then locks and later marks are not scored.';
+      accept.textContent = 'Finish with no marks';
+    } else {
+      title.textContent = 'Finish and reveal this case?';
+      text.textContent = 'Finishing locks the case and reveals every seeded fault. Marks already made are scored as they are, and no new marks can be added afterward.';
+      accept.textContent = 'Finish and reveal';
+    }
+  }
 }
 
 function dismissFinishPrompt(returnFocus) {
@@ -553,6 +620,7 @@ function strikeSegment(segmentId) {
 }
 
 function selectSegment(segmentId) {
+  if (state.selectedSegmentId !== segmentId) state.confidenceTouched = false;
   state.selectedSegmentId = segmentId;
   const existing = annotationForSegment(state.activeCaseId, segmentId);
   state.selectedType = existing ? existing.type : null;
@@ -677,19 +745,29 @@ function renderGraderPanel() {
   confidenceWrap.className = 'confidence-wrap';
   const confidence = document.createElement('input');
   confidence.type = 'range';
-  confidence.min = '0';
+  confidence.min = '50';
   confidence.max = '100';
   confidence.step = '1';
-  confidence.value = '72';
+  confidence.value = state.confidenceTouched ? String(state.confidenceValue || 75) : '75';
   confidence.id = 'confidence-input';
+  confidence.setAttribute('aria-describedby', 'confidence-guidance grader-error');
   const confidenceOut = document.createElement('output');
   confidenceOut.setAttribute('for', 'confidence-input');
-  confidenceOut.textContent = `${confidence.value}%`;
+  confidenceOut.textContent = state.confidenceTouched ? `${confidence.value}%` : 'Choose';
+  const confidenceGuidance = document.createElement('p');
+  confidenceGuidance.className = 'confidence-guidance';
+  confidenceGuidance.id = 'confidence-guidance';
+  confidenceGuidance.textContent = state.confidenceTouched
+    ? 'Confidence from 50 to 100. Below 50 would mean you think the step is probably clean.'
+    : 'Move the slider or use the arrow keys to choose your confidence from 50 to 100 before submitting.';
   confidence.addEventListener('input', () => {
+    state.confidenceTouched = true;
+    state.confidenceValue = Number(confidence.value);
     confidenceOut.textContent = `${confidence.value}%`;
+    confidenceGuidance.textContent = 'Confidence from 50 to 100. Below 50 would mean you think the step is probably clean.';
   });
   confidenceWrap.append(confidence, confidenceOut);
-  form.append(confidenceLabel, confidenceWrap);
+  form.append(confidenceLabel, confidenceWrap, confidenceGuidance);
 
   const correctionLabel = document.createElement('label');
   correctionLabel.htmlFor = 'correction-input';
@@ -724,6 +802,7 @@ function renderGraderPanel() {
   const clearSelection = () => {
     state.selectedSegmentId = null;
     state.selectedType = null;
+    state.confidenceTouched = false;
     renderAll();
     focusStep(segment.id);
   };
@@ -829,6 +908,15 @@ function submitGraderForm({ correction, confidence, errorText }) {
   } else {
     for (const input of typeInputs) input.removeAttribute('aria-invalid');
   }
+  if (!state.confidenceTouched) {
+    errorText.textContent = typeInput
+      ? 'Choose your confidence from 50 to 100 before submitting. Move the slider or use the arrow keys.'
+      : 'Choose an error type, set your confidence from 50 to 100, and write a correction of at least 12 characters.';
+    confidence.setAttribute('aria-invalid', 'true');
+    firstInvalid = firstInvalid || confidence;
+  } else {
+    confidence.removeAttribute('aria-invalid');
+  }
   if (correction.value.trim().length < 12) {
     errorText.textContent = typeInput
       ? 'Write a correction of at least 12 characters so the repair is explicit.'
@@ -856,6 +944,7 @@ function submitGraderForm({ correction, confidence, errorText }) {
   state.progress.annotations.push(annotation);
   persistProgress();
   state.selectedType = annotation.type;
+  state.confidenceTouched = false;
   announce('Annotation submitted. Feedback is available below the grading form.');
   renderAll();
   strikeSegment(annotation.segmentId);
@@ -937,20 +1026,20 @@ function referenceRepair(text) {
   return reference;
 }
 
-// Revealing a case is a one way step for that case, so Finish does nothing once it is revealed.
-// Demo mode never finishes a case manually: the scripted tour reveals only its own case.
+// Revealing a case is a one way step for that case, so Finish always asks first, whether or not
+// the case has marks. Demo mode never finishes a case manually: the scripted tour reveals only
+// its own case.
 function requestFinishCase() {
   if (state.viewMode === 'demo') return;
   const caseData = activeCase();
   if (caseIsRevealed(caseData.id)) return;
-  if (!finishNeedsConfirmation(caseData, activeAnnotations())) {
-    finishActiveCase();
-    return;
-  }
   if (state.finishPromptCaseId !== caseData.id) {
     state.finishPromptCaseId = caseData.id;
     renderFinishPrompt(caseData);
-    announce('This case has no marks yet. Confirm that every step is correct, or keep grading.');
+    const marked = latestAnnotationsBySegment(activeAnnotations(), caseData.id).size;
+    announce(marked === 0
+      ? 'This case has no marks yet. Confirm that every step is correct, or keep grading.'
+      : 'Confirm that you want to finish this case and reveal its answers, or keep grading.');
   }
   dom.finishConfirmCancel.focus();
 }
@@ -981,6 +1070,10 @@ function finishActiveCase() {
 function renderDashboard() {
   const annotations = activeAnnotations();
   const portfolio = evaluatePortfolio(CASES, annotations, activeCompletedCases());
+  const dashboard = document.querySelector('.progress-dashboard');
+  if (dashboard) {
+    dashboard.classList.toggle('dashboard-empty', portfolio.attemptedCases === 0);
+  }
   dom.evidenceMode.textContent = state.viewMode === 'demo'
     ? 'Show me tour evidence. These annotations stay separate from your stored student evidence.'
     : 'Student evidence stored locally in this browser.';
@@ -991,6 +1084,11 @@ function renderDashboard() {
   setText(dom.scoreTerms, rubricTermsLabel(portfolio.rubricTermsMatched, portfolio.rubricTermsTotal));
   setText(dom.scoreCalibration, rateLabel(portfolio.calibrationScore));
   setText(dom.scoreFalseAlarm, rateLabel(portfolio.falseAlarmRate === null ? null : Math.round((100 - portfolio.falseAlarmRate) * 10) / 10));
+  if (dom.calibrationFeedback) {
+    const feedback = state.viewMode === 'student' ? calibrationFeedback(annotations, CASES) : null;
+    dom.calibrationFeedback.textContent = feedback ? feedback.message : '';
+    dom.calibrationFeedback.hidden = !feedback;
+  }
   renderRadar(portfolio.blindSpots, portfolio.unfinished);
   renderTypeTable(portfolio);
   renderTrajectory();
@@ -1041,7 +1139,7 @@ function renderTypeTable(portfolio) {
     row.setAttribute('role', 'row');
     const cells = [
       ['Type', spot.name],
-      ['Caught', blindSpotCaughtLabel(spot)],
+      ['Caught and typed', blindSpotCaughtLabel(spot)],
       ['Catch rate', spot.untested ? 'not measured' : `${spot.catchPercent}%${spot.blindSpot ? ', blind spot' : ''}`],
       ['Wrong type', String(spot.wrongType)],
       ['False flags', String(spot.falseFlags)]
@@ -1173,13 +1271,14 @@ function startJudgeDemo() {
   state.activeCaseId = JUDGE_DEMO_SCRIPT.caseId;
   state.selectedSegmentId = null;
   state.selectedType = null;
+  state.confidenceTouched = false;
   state.finishPromptCaseId = null;
   renderAll();
   dom.catchFirstError.focus();
   announce('Show me tour ready. Catch the first error to begin.');
 }
 
-function scheduleDemoStep(delay = prefersReducedMotion() ? 120 : 1450) {
+function scheduleDemoStep(delay = prefersReducedMotion() ? 120 : 3000) {
   state.demo.timer = window.setTimeout(runDemoStep, delay);
 }
 
@@ -1232,6 +1331,11 @@ function runDemoStep() {
     state.finishPromptCaseId = null;
     renderAll();
     announce('Show me tour complete. Tour results are visible.');
+    if (dom.calibrationHeading) {
+      dom.calibrationHeading.setAttribute('tabindex', '-1');
+      dom.calibrationHeading.focus({ preventScroll: true });
+      dom.calibrationHeading.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    }
     return;
   }
   applyDemoAction(action);
@@ -1253,6 +1357,7 @@ function returnToStudentEvidence() {
   state.demo.note = '';
   state.selectedSegmentId = null;
   state.selectedType = null;
+  state.confidenceTouched = false;
   state.feedback = null;
   state.finishPromptCaseId = null;
   state.activeCaseId = state.progress.activeCaseId || CASES[0].id;
@@ -1278,9 +1383,11 @@ function resetStudentProgress() {
   state.progress.annotations = [];
   state.progress.completedCases = {};
   state.progress.completionOrder = [];
+  state.progress.studentCode = '';
   state.caseRevealed = {};
   state.selectedSegmentId = null;
   state.selectedType = null;
+  state.confidenceTouched = false;
   state.feedback = null;
   persistProgress();
   renderAll();
@@ -1297,12 +1404,13 @@ function downloadReport(kind) {
     : state.progress;
   const now = new Date();
   const stamp = now.toISOString().slice(0, 10);
-  const names = exportFileNames(stamp);
+  const studentCode = state.viewMode === 'student' ? sanitizeStudentCode(state.progress.studentCode || '') : '';
+  const names = exportFileNames(stamp, studentCode);
   let content = '';
   let type = 'text/plain';
   let filename = '';
   if (kind === 'csv') {
-    content = buildCsvReport(CASES, progress.annotations, progress.completedCases || {});
+    content = buildCsvReport(CASES, progress.annotations, progress.completedCases || {}, studentCode);
     type = 'text/csv;charset=utf-8';
     filename = names.csv;
   } else if (kind === 'json') {

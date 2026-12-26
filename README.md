@@ -27,11 +27,16 @@ Redpen trains the missing skill directly. The student decides which steps deserv
 - The seeded fault count and error type mix for a case, shown only after that case is revealed
 - Error types for sign or algebra mistakes, unit mismatches, logical leaps, citation hallucinations, boundary errors, and conceptual confusion
 - A Key Concept Checklist that lists which rubric terms appear in a repair, unscored, beside the reference repair
-- Error-Catch Calibration scoring from detection F1, error type accuracy, and confidence calibration, pooled across revealed cases, plus per-case result summaries and a longitudinal progress trajectory across completed cases
-- A blind-spot radar chart plus an accessible evidence table
-- A Show me tour with a Catch first error instant-strike preview that uses the real scoring engine
+- Error-Catch Calibration scoring from detection F1 gating error type accuracy and confidence calibration, pooled across revealed cases, plus per-case result summaries and a longitudinal score change across completed cases
+- Signed calibration feedback after five graded marks, naming overconfidence, underconfidence, or good calibration in plain language
+- An optional local student code that appears in exported filenames and reports, sanitized for filename and spreadsheet safety
+- Classroom-ready CSV exports with per-case scores, recall, false alarms, and missed-fault rows for revealed cases only
+- Explicit confidence selection from 50 to 100 before any grade is submitted
+- A blind-spot radar chart plus an accessible evidence table, with blind spots requiring at least three seeded faults
+- A Show me tour with a Catch first error instant-strike preview that uses the real scoring engine and scrolls to the results on completion
 - JSON, CSV, and Markdown reports generated locally
-- Dark and light themes
+- Dark and light themes that follow the OS color scheme until manually toggled
+- Multi-tab storage sync so two open tabs never overwrite each other
 - Keyboard-first interaction with skip links, visible focus, native controls, arrow movement through steps, and shortcuts for error types
 - A compact native case switcher at the top of the phone layout, so all ten cases stay one tap away without scrolling past the worksheet, with option labels that never reveal a fault count
 - Offline service-worker caching when served over HTTPS or localhost, with the stored copy served whenever the origin errors, stalls, or is unreachable
@@ -65,9 +70,9 @@ npm run check
 npm run verify:browser
 ```
 
-Run the tests with Node 22.4 or newer. Browser verification uses Chrome for macOS in a temporary profile with downloads disabled.
+Run the tests with Node 20 or newer. Browser verification uses Chrome for macOS in a temporary profile with downloads disabled.
 
-- The Node suite passes 205 tests.
+- The Node suite passes 223 tests.
 - The static check verifies the generated fallback, 24 JavaScript files and 15 runtime files, including local references, cache versions, manifest and icons.
 - Headless Chrome passes 750 browser assertions across 8 configurations. Desktop (1440x900) and mobile (390x844 at 2x) run the full grading flow over HTTP and `file://`. Layout checks cover 1280x800, 1366x768, 1024x900 and 768x900.
 - The browser checks neutral steps in every case, locked feedback, hidden totals in reports, keyboard navigation, the mobile case switcher, Escape to clear a selection, contrast in both themes, reduced motion, print styles, the guided tour and offline replay against unavailable and stalled origins. Six matching pairs of [screenshots](verification/) are compared byte for byte. The 1280x800 first view brings the total to 13 PNGs.
@@ -76,11 +81,11 @@ Run the tests with Node 22.4 or newer. Browser verification uses Chrome for macO
 
 | Part | Weight | What it reads |
 | --- | ---: | --- |
-| Detection F1 | 50 percent | Which steps were marked. A false alarm lowers precision and so lowers F1. |
-| Error type accuracy | 30 percent, multiplied by recall | Whether the type was the primary label or an accepted second label. |
-| Confidence calibration | 20 percent, multiplied by recall | One minus the mean squared gap between confidence and outcome over the marked steps. |
+| Detection F1 | 50 percent, gates the whole score | Which steps were marked. A false alarm lowers precision and so lowers F1. |
+| Error type accuracy | 30 percent, inside the F1 gate | Whether the type was the primary label or an accepted second label. |
+| Confidence calibration | 20 percent, inside the F1 gate | One minus the mean squared gap between confidence and outcome over the marked steps. |
 
-Multiplying by recall means one sure catch cannot hide missed faults, and marks that catch nothing earn nothing.
+The whole score is multiplied by detection F1, so marking every step cannot outscore careful partial work: false alarms lower precision and missed faults lower recall, and both lower F1. Marks that catch nothing earn nothing because F1 is zero.
 
 A case with no seeded fault has no F1. It is scored on the share of steps left unmarked, so finishing it without marks earns 100 percent and each false alarm lowers the score. In a pooled score a clean case counts only through its false alarms.
 
@@ -112,7 +117,7 @@ Annotations are stored only in the browser's local storage. Reports are generate
 
 The number and types of seeded faults in a case stay hidden until the student finishes it and the answers are revealed. Until then the case list and the case results report how many faults were caught without the total. Recall, false-alarm avoidance, the blind-spot radar, and the error type table count revealed cases only, so the seeded total and type mix of a case still in progress reach neither the dashboard nor an export. A catch made in a case still in progress is listed without a total, and the marks waiting there are counted separately until the case is revealed, in the table and in the JSON report. The JSON report counts faults caught, false alarms, and wrong type marks in revealed cases. Precision, type accuracy, rubric term counts, and confidence calibration are pooled across annotated and finished cases. The overall calibration score is measured from revealed cases only. Before a reveal it is not measured, and the score of a case still in progress stays hidden, because even a numeric running score could be solved for the seeded fault count or clean step count.
 
-Finishing a case that has no marks asks for confirmation first, because it records the verdict that every step is correct. That verdict is perfect for a case with no seeded fault and scores zero for any other case. The question reads the same for every case, so it gives nothing away. Feedback for a locked annotation is recomputed from the stored annotation, so its checklist and reference repair are still shown after a reload.
+Finishing a case always asks for confirmation first, because it locks the case and reveals its answers. When the case has no marks the confirmation records the verdict that every step is correct, which is perfect for a case with no seeded fault and scores zero for any other case. The question reads the same for every case, so it gives nothing away. Feedback for a locked annotation is recomputed from the stored annotation, so its checklist and reference repair are still shown after a reload.
 
 The Show me tour is deliberately separate from stored student evidence. It can be replayed without contaminating the learner's own calibration record.
 

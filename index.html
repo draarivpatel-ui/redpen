@@ -11,7 +11,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="./assets/brand.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=2026-12-28-7">
+  <link rel="stylesheet" href="./styles.css?v=2026-12-28-8">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to grading workspace</a>
@@ -52,6 +52,8 @@
         <h2 id="evidence-heading">Local evidence</h2>
         <p id="storage-state">Loading local evidence state.</p>
         <p id="sw-state">Checking offline cache.</p>
+        <label class="student-code-label" for="student-code">Student code (optional, stays local)</label>
+        <input class="student-code-input" type="text" id="student-code" maxlength="64" autocomplete="off" placeholder="e.g. period-3-row-7">
         <button class="button danger-action" type="button" id="reset-progress">Reset local evidence</button>
       </section>
     </aside>
@@ -64,7 +66,10 @@
       <section class="case-workspace" aria-labelledby="case-title">
         <div class="case-head">
           <h2 id="case-title" tabindex="-1">Loading case</h2>
-          <button class="button primary-action" type="button" id="finish-case">Finish and reveal case</button>
+          <div class="case-head-actions">
+            <button class="button secondary-action" type="button" id="print-worksheet">Print worksheet</button>
+            <button class="button primary-action" type="button" id="finish-case">Finish and reveal case</button>
+          </div>
         </div>
         <div class="finish-confirm" id="finish-confirm" role="group" aria-labelledby="finish-confirm-title" aria-describedby="finish-confirm-text" hidden>
           <strong id="finish-confirm-title">Finish this case with no marks?</strong>
@@ -76,7 +81,7 @@
         </div>
         <p class="case-prompt" id="case-prompt"></p>
         <pre class="case-code" id="case-code" role="region" aria-label="Code for this case" tabindex="0" hidden><code></code></pre>
-        <details class="source-details">
+        <details class="source-details" open>
           <summary>Source packet</summary>
           <div class="source-packet" id="source-packet"></div>
         </details>
@@ -142,9 +147,10 @@
         </div>
 
         <p id="evidence-mode"></p>
+        <p id="calibration-feedback" class="calibration-feedback" hidden></p>
         <details class="score-method">
           <summary>How the calibration score is built</summary>
-          <p>The score has three parts. Detection F1 counts for 50 percent and balances the faults you caught against the marks you made, so a false alarm costs points. Error type accuracy counts for 30 percent and confidence calibration for 20 percent, and both are multiplied by recall so one sure catch cannot hide missed faults. Some steps accept a second defensible error type for full credit.</p>
+          <p>The score has three parts. Detection F1 counts for 50 percent and balances the faults you caught against the marks you made, so a false alarm costs points. Error type accuracy counts for 30 percent and confidence calibration for 20 percent. The whole score is gated by F1, so marking every step cannot outscore careful partial work: false alarms lower precision and missed faults lower recall, and both lower F1. Some steps accept a second defensible error type for full credit.</p>
           <p>A case with no seeded fault is scored on restraint. Finishing it without marks earns 100 percent, and every false alarm lowers the score. When several cases are pooled, a clean case changes the score only through its false alarms.</p>
           <p>Your written repair is not part of the score. The Key Concept Checklist only searches for rubric terms, and keyword overlap cannot judge whether an explanation is correct. Compare each repair with the reference repair yourself.</p>
           <p>The overall score, recall, and false-alarm avoidance count revealed cases only, because they depend on answer-key totals that stay hidden until a case is revealed. Precision, type accuracy, and confidence calibration pool every mark you have made. Calibration uses the squared error of each mark, so opposite confidence mistakes cannot cancel. Marks lock when feedback appears and a case locks when it is revealed.</p>
@@ -163,7 +169,7 @@
                 <thead>
                   <tr role="row">
                     <th scope="col" role="columnheader">Type</th>
-                    <th scope="col" role="columnheader">Caught</th>
+                    <th scope="col" role="columnheader">Caught and typed</th>
                     <th scope="col" role="columnheader">Catch rate</th>
                     <th scope="col" role="columnheader">Wrong type</th>
                     <th scope="col" role="columnheader">False flags</th>
@@ -177,7 +183,7 @@
         </div>
 
         <section class="trajectory-panel" id="trajectory-panel" aria-labelledby="trajectory-heading">
-          <h3 id="trajectory-heading">Progress trajectory</h3>
+          <h3 id="trajectory-heading">Score change</h3>
           <div class="trajectory-content" id="trajectory-content"></div>
         </section>
 
@@ -204,6 +210,6 @@
   <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
   <noscript><p class="noscript-warning">Redpen needs JavaScript because the grading, scoring, offline evidence, and export logic run locally in the browser.</p></noscript>
 
-  <script src="./src/boot.js?v=2026-12-28-7"></script>
+  <script src="./src/boot.js?v=2026-12-28-8"></script>
 </body>
 </html>

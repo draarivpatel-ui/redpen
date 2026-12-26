@@ -1271,6 +1271,52 @@ h3 {
   font-weight: 700;
 }
 
+.confidence-guidance {
+  margin: 0.25rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.calibration-feedback {
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--pen);
+  background: var(--pen-wash);
+  color: var(--ink);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.student-code-label {
+  display: block;
+  margin-top: 0.6rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.student-code-input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 0.25rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--corner);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.92rem;
+}
+
+.case-head-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
 .confidence-wrap {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 3.3rem;
@@ -2411,9 +2457,21 @@ tbody th {
   }
 
   .app-header, .case-sidebar, .grader-panel, .app-footer, .skip-link,
-  .finish-confirm, .demo-banner, .source-details:not([open]), .score-method:not([open]),
-  #finish-case, .recommendation button, .case-workspace::before {
+  .finish-confirm, .demo-banner, .score-method:not([open]),
+  #finish-case, #print-worksheet, .recommendation button, .case-workspace::before {
     display: none !important;
+  }
+
+  /* A blank worksheet prints as clean ruled lines. When no evidence exists, the
+     dashboard carries only "Not measured" placeholders, so it is hidden in print. */
+  .progress-dashboard.dashboard-empty {
+    display: none !important;
+  }
+
+  .segment-card {
+    border-bottom: 1px solid var(--rule);
+    padding-bottom: 1.4rem;
+    margin-bottom: 0.4rem;
   }
 
   html, body, .app-layout, .workspace, .case-workspace, .progress-dashboard {
