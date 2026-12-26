@@ -538,6 +538,17 @@ async function verifyCoreFlow(cdp, label, options = {}) {
     cases: document.querySelectorAll('#case-list .case-card').length,
     segments: document.querySelectorAll('#segments .segment-card').length,
     graderEmpty: document.querySelector('#grader-content .empty-state') !== null,
+    sourceOpen: document.querySelector('.source-details')?.open,
+    entryCues: document.querySelectorAll('.segment-entry-cue').length,
+    verdict: document.querySelector('#grader-content')?.textContent || '',
+    caseStatuses: Array.from(document.querySelectorAll('.case-card-status')).map((status) => status.textContent),
+    stepAffordances: Array.from(document.querySelectorAll('.segment-select')).map((button) => {
+      const style = getComputedStyle(button);
+      return { border: style.borderTopColor, background: style.backgroundColor, padding: style.padding };
+    }),
+    viewportWidth: window.innerWidth,
+    workspaceTop: document.querySelector('.workspace')?.getBoundingClientRect().top,
+    sidebarTop: document.querySelector('.case-sidebar')?.getBoundingClientRect().top,
     radar: document.querySelector('#radar-chart .radar-value') !== null,
     theme: document.documentElement.dataset.theme,
     faultStrip: {
@@ -552,6 +563,12 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   expect(initial.cases === CASE_COUNT, `expected ${CASE_COUNT} cases, got ${initial.cases}`);
   expect(initial.segments >= 6, `expected at least 6 segments, got ${initial.segments}`);
   expect(initial.graderEmpty, 'grader empty state did not render');
+  expect(initial.sourceOpen === false, 'source packet is expanded on the initial worksheet');
+  expect(initial.entryCues === 0, `initial worksheet has a biased entry cue on ${initial.entryCues} steps`);
+  expect(initial.verdict.includes('Your verdict: Select a step you would challenge.'), `initial verdict prompt mismatch ${initial.verdict}`);
+  expect(initial.caseStatuses.length === CASE_COUNT && initial.caseStatuses.every((status) => status === 'Not graded yet'), `initial case status copy mismatch ${JSON.stringify(initial.caseStatuses)}`);
+  expect(initial.stepAffordances.length >= 6 && initial.stepAffordances.every((style) => JSON.stringify(style) === JSON.stringify(initial.stepAffordances[0])), `ungraded steps do not have equal affordances ${JSON.stringify(initial.stepAffordances)}`);
+  if (initial.viewportWidth <= 768) expect(initial.workspaceTop < initial.sidebarTop, `mobile worksheet does not precede the case directory ${JSON.stringify(initial)}`);
   expect(initial.radar, 'radar value polygon did not render');
   expect(initial.faultStrip.totals === 0 && initial.faultStrip.chips === 0 && !/\d/.test(initial.faultStrip.text), `fault count or type mix is visible before reveal ${JSON.stringify(initial.faultStrip)}`);
   expect(initial.faultStrip.notice === 1, `hidden fault notice did not render ${JSON.stringify(initial.faultStrip)}`);
@@ -646,7 +663,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   expect(/1 fault caught/.test(beforeReveal.result) && /Hidden until reveal/.test(beforeReveal.result) && !/\d+\/\d+ caught/.test(beforeReveal.result), `case results show the seeded total or a numeric score before reveal ${JSON.stringify(beforeReveal)}`);
   expect(beforeReveal.totals === 0 && beforeReveal.chips === 0, `fault count or type mix appeared before reveal ${JSON.stringify(beforeReveal)}`);
   expect(/Key Concept Checklist \(rubric terms matched\)2 of 2 rubric terms matched\. Not scored\./.test(beforeReveal.rubric) && /cannot judge whether an explanation is correct/.test(beforeReveal.rubric) && !/%/.test(beforeReveal.rubric), `key concept checklist missing or scored from feedback ${JSON.stringify(beforeReveal)}`);
-  expect(beforeReveal.untouchedStatus === 'No local evidence yet', `an untouched case shows evidence ${JSON.stringify(beforeReveal)}`);
+  expect(beforeReveal.untouchedStatus === 'Not graded yet', `an untouched case shows evidence ${JSON.stringify(beforeReveal)}`);
   expect(beforeReveal.finishPromptHidden, 'finish confirmation opened without a request');
 
   // One correct mark must not report the seeded total or the type mix of the unfinished case.
@@ -951,21 +968,36 @@ async function verifyCoreFlow(cdp, label, options = {}) {
 
   if (options.demo !== false) {
     await evaluate(cdp, `document.querySelector('#demo-button').click()`);
-    await waitFor(cdp, `(document.querySelector('#demo-note')?.textContent || '').includes('Guided demo complete')`, `${label} guided demo completion`, 12000);
+    await waitFor(cdp, `document.querySelector('#catch-first-error') && !document.querySelector('#catch-first-error').disabled`, `${label} Show me first-error action`, 5000);
+    const firstCatch = await evaluate(cdp, `(() => {
+      document.querySelector('#catch-first-error').click();
+      const card = document.querySelector('[data-segment-id="proj-03"]');
+      return {
+        strike: card ? card.classList.contains('segment-instant-strike') : false,
+        selected: card ? card.classList.contains('selected') : false,
+        feedback: document.querySelector('#feedback-panel')?.textContent || '',
+        precision: document.querySelector('#score-precision')?.textContent || '',
+        note: document.querySelector('#demo-note')?.textContent || ''
+      };
+    })()`);
+    expect(firstCatch.strike && firstCatch.selected, `Show me first catch did not strike and select the bogus step ${JSON.stringify(firstCatch)}`);
+    expect(firstCatch.feedback.includes('Correct faulty step') && firstCatch.feedback.includes('Key Concept Checklist'), `Show me first catch did not open the plain-English check ${JSON.stringify(firstCatch)}`);
+    expect(firstCatch.precision === '100%' && firstCatch.note.includes('First error caught'), `Show me first catch did not tick the score ${JSON.stringify(firstCatch)}`);
+    await waitFor(cdp, `(document.querySelector('#demo-note')?.textContent || '').includes('Show me tour complete')`, `${label} Show me tour completion`, 12000);
     const demoMetrics = await evaluate(cdp, `(() => ({
       precision: document.querySelector('#score-precision')?.textContent,
       recall: document.querySelector('#score-recall')?.textContent,
       avoidance: document.querySelector('#score-false-alarm')?.textContent,
       mode: document.querySelector('#evidence-mode')?.textContent || ''
     }))()`);
-    expect(demoMetrics.precision === '75%', `guided demo precision expected 75%, got ${demoMetrics.precision}`);
-    expect(demoMetrics.recall === '100%', `guided demo recall expected 100%, got ${demoMetrics.recall}`);
-    expect(demoMetrics.avoidance === '75%', `guided demo false-alarm avoidance expected 75%, got ${demoMetrics.avoidance}`);
-    expect(/Judge demo evidence/.test(demoMetrics.mode), 'demo evidence mode label did not render');
+    expect(demoMetrics.precision === '75%', `Show me tour precision expected 75%, got ${demoMetrics.precision}`);
+    expect(demoMetrics.recall === '100%', `Show me tour recall expected 100%, got ${demoMetrics.recall}`);
+    expect(demoMetrics.avoidance === '75%', `Show me tour false-alarm avoidance expected 75%, got ${demoMetrics.avoidance}`);
+    expect(/Show me tour evidence/.test(demoMetrics.mode), 'Show me evidence mode label did not render');
     await evaluate(cdp, `Array.from(document.querySelectorAll('.case-card')).find((button) => button.textContent.includes('Quadratic answer audit')).click()`);
     await waitFor(cdp, `document.querySelector('#case-title').textContent.includes('Quadratic answer audit')`, 'demo cross-case selection');
     const crossCaseReveal = await evaluate(cdp, `document.querySelectorAll('.missed-detail').length`);
-    expect(crossCaseReveal === 0, 'guided demo completion must not reveal an unrelated case');
+    expect(crossCaseReveal === 0, 'Show me tour completion must not reveal an unrelated case');
     await evaluate(cdp, `document.querySelector('#export-json').click()`);
     await waitFor(cdp, `window.__redpenExportProbe && window.__redpenExportProbe.length === 4`, `${label} demo export capture`);
     const demoExportCount = await evaluate(cdp, `(async () => {
@@ -980,7 +1012,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
     await evaluate(cdp, `Array.from(document.querySelectorAll('.case-card')).find((button) => button.textContent.includes('Horizontal launch')).click()`);
     await waitFor(cdp, `document.querySelector('#case-title').textContent.includes('Horizontal launch')`, 'student physics case selection');
     const leakedDemoReveal = await evaluate(cdp, `document.querySelectorAll('.missed-detail').length`);
-    expect(leakedDemoReveal === 0, 'guided demo reveal must not leak into student evidence');
+    expect(leakedDemoReveal === 0, 'Show me tour reveal must not leak into student evidence');
     await waitFor(cdp, `(document.querySelector('#evidence-mode')?.textContent || '').includes('Student evidence')`, `${label} return to student evidence`);
   }
 
@@ -1106,7 +1138,7 @@ async function verifyDegradedOrigin(cdp, server, url, label) {
 }
 
 
-async function verifyLayoutOnly(cdp, label) {
+async function verifyLayoutOnly(cdp, label, options = {}) {
   const failures = [];
   await waitFor(cdp, `document.querySelectorAll('#case-list .case-card').length === ${CASE_COUNT}`, `${label} case list render`);
   await waitFor(cdp, `document.querySelectorAll('#segments .segment-card').length >= 6`, `${label} segment render`);
@@ -1117,6 +1149,31 @@ async function verifyLayoutOnly(cdp, label) {
   if (!tableFit || tableFit.scrollWidth > tableFit.clientWidth + 1) failures.push(`${label}: error type table horizontal clipping ${JSON.stringify(tableFit)}`);
   const a11y = await evaluate(cdp, accessibilityProbeSource());
   if (a11y.length) failures.push(`${label}: accessibility probe issues ${JSON.stringify(a11y)}`);
+  const audit = await evaluate(cdp, `(() => ({
+    sourceOpen: document.querySelector('.source-details')?.open,
+    entryCues: document.querySelectorAll('.segment-entry-cue').length,
+    verdict: document.querySelector('#grader-content')?.textContent || '',
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+    workspaceTop: document.querySelector('.workspace')?.getBoundingClientRect().top,
+    sidebarTop: document.querySelector('.case-sidebar')?.getBoundingClientRect().top,
+    steps: Array.from(document.querySelectorAll('#segments .segment-card')).slice(0, 3).map((card) => {
+      const rect = card.getBoundingClientRect();
+      return { id: card.dataset.segmentId, top: Math.round(rect.top), bottom: Math.round(rect.bottom) };
+    })
+  }))()`);
+  if (audit.sourceOpen !== false) failures.push(`${label}: source packet is expanded`);
+  if (audit.entryCues !== 0) failures.push(`${label}: biased entry cue appears on ${audit.entryCues} steps`);
+  if (!audit.verdict.includes('Your verdict: Select a step you would challenge.')) failures.push(`${label}: initial verdict prompt mismatch ${audit.verdict}`);
+  if (audit.viewportWidth <= 768 && !(audit.workspaceTop < audit.sidebarTop)) failures.push(`${label}: worksheet does not precede the case directory ${JSON.stringify(audit)}`);
+  if (options.firstFold) {
+    const ids = audit.steps.map((step) => step.id);
+    const expected = ['quad-01', 'quad-02', 'quad-03'];
+    if (JSON.stringify(ids) !== JSON.stringify(expected)) failures.push(`${label}: landing steps changed ${JSON.stringify(ids)}`);
+    if (audit.steps.length !== 3 || audit.steps.some((step) => step.top < 0 || step.bottom > audit.viewportHeight + 1)) {
+      failures.push(`${label}: Steps 1 to 3 are not all above the ${audit.viewportHeight}px fold ${JSON.stringify(audit.steps)}`);
+    }
+  }
   return failures;
 }
 
@@ -1179,6 +1236,7 @@ async function main() {
       measurements
     }));
     for (const layoutCheck of [
+      { label: 'audit-desktop-http', viewport: { width: 1280, height: 800 }, firstFold: true, fresh: true },
       { label: 'laptop-http', viewport: { width: 1366, height: 768 } },
       { label: 'tablet-http', viewport: { width: 1024, height: 900 } },
       { label: 'small-tablet-http', viewport: { width: 768, height: 900 } }
@@ -1187,7 +1245,11 @@ async function main() {
       const cdp = await prepareTarget(chrome, httpUrl, layoutCheck.viewport, errors, layoutCheck.label);
       try {
         await navigateAndWait(cdp, httpUrl);
-        errors.push(...await verifyLayoutOnly(cdp, layoutCheck.label));
+        if (layoutCheck.fresh) {
+          await evaluate(cdp, `localStorage.removeItem('redpen.progress.v1')`);
+          await navigateAndWait(cdp, httpUrl);
+        }
+        errors.push(...await verifyLayoutOnly(cdp, layoutCheck.label, { firstFold: Boolean(layoutCheck.firstFold) }));
       } catch (error) {
         errors.push(`${layoutCheck.label}: ${error instanceof Error ? error.message : String(error)}`);
       } finally {
@@ -1220,7 +1282,7 @@ async function main() {
   const report = {
     ok: allErrors.length === 0,
     errors: allErrors,
-    checked: ['desktop-http', 'laptop-http', 'tablet-http', 'small-tablet-http', 'mobile-http', 'desktop-file'],
+    checked: ['desktop-http', 'audit-desktop-http', 'laptop-http', 'tablet-http', 'small-tablet-http', 'mobile-http', 'desktop-file'],
     screenshots: ['verification/desktop-http.png', 'verification/mobile-http.png', 'verification/desktop-file.png'],
     measurements
   };

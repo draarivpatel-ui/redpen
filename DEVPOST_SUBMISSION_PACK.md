@@ -55,7 +55,7 @@ Redpen is a zero-dependency offline web application built with HTML, CSS, and va
 
 The scoring engine is deterministic. Case data defines each seeded fault, its primary type, any second type a careful grader could defend, a reference correction, an explanation, and a list of key terms. The app calculates precision, recall, type accuracy, confidence calibration, false alarm rate, and blind spots. Portfolio rates are pooled across annotated or finished cases using their natural denominators rather than hidden case averages. Recall and false-alarm avoidance are pooled across revealed cases only, because their denominators come from the answer key of a case, which stays hidden until the case is revealed. A finished grading pass counts even when the student honestly marks nothing. The overall calibration score is measured from revealed cases only and stays unmeasured until the first reveal, because a numeric running value could be solved for hidden answer-key counts. It combines detection F1 at 50 percent, error type accuracy at 30 percent, and confidence calibration at 20 percent, with the last two multiplied by recall so one careful catch cannot hide missed faults. A fully correct case is scored on restraint, so finishing it without marks is a perfect result. Correction text never enters the score.
 
-The interface includes dark and light themes, keyboard access, local JSON, CSV, and Markdown exports, a service worker for offline use over static HTTP, and a guided one-click judge demo. The demo uses the same scoring path as student work and intentionally includes one false alarm so judges can see that the system measures more than perfect detection.
+The interface includes dark and light themes, keyboard access, local JSON, CSV, and Markdown exports, a service worker for offline use over static HTTP, and a Show me tour with a Catch first error preview. The tour uses the same scoring path as student work and intentionally includes one false alarm so judges can see that the system measures more than perfect detection.
 
 ## AI use disclosure
 
@@ -63,7 +63,7 @@ AI coding assistants were used substantially to design, implement, test, and doc
 
 The finished app does not send student work to an AI service. Its runtime scoring is deterministic local logic. The practice cases, reference repairs, key term lists, interface, tests, documentation, and verification scripts were produced with substantial AI assistance and checked through automated tests plus headless browser verification.
 
-No classroom pilot, human usability study, teacher endorsement, school adoption, or human subject testing is claimed. Automated browser checks and deterministic test cases were used. The guided demo is scripted and deterministic.
+No classroom pilot, human usability study, teacher endorsement, school adoption, or human subject testing is claimed. Automated browser checks and deterministic test cases were used. The Show me tour is scripted and deterministic.
 
 ## Challenges
 
@@ -115,7 +115,7 @@ The pilot above comes first. A future version could add teacher-authored case cr
 - Uses zero runtime dependencies.
 - Uses a strict local Content Security Policy for scripts.
 - Stores annotations only in browser local storage.
-- Includes a deterministic guided judge demo.
+- Includes a deterministic Show me tour with an instant-strike first-error preview.
 - Includes JSON, CSV, and Markdown exports with spreadsheet formula-injection escaping.
 - Includes dark and light modes.
 - Includes keyboard navigation and reduced-motion support.

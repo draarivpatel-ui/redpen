@@ -22,11 +22,11 @@ Unlike an AI tutor that generates help for the student, Redpen reverses authorit
 
 ## Operating Context
 
-A ConstructEd 2026 hackathon prototype that must work as a local static artifact without accounts, servers, network access, analytics, API keys, build tooling, or external assets. It must be credible to judges in one guided click and useful to a student in repeated solo practice.
+A ConstructEd 2026 hackathon prototype that must work as a local static artifact without accounts, servers, network access, analytics, API keys, build tooling, or external assets. It must be credible to judges in a short guided tour and useful to a student in repeated solo practice.
 
 ## Capabilities and Constraints
 
-Confirmed capabilities are seeded STEM and writing solutions, a varying fault count that can be zero, exact-segment grading, six error classes with accepted second labels, an unscored key concept checklist, correction entry, confidence capture, first-attempt locking after feedback or reveal, completion-aware pooled scoring, blind-spot radar, session persistence, guided judge demo, dark and light themes, keyboard access, CSV, Markdown, and JSON export. Constraints are no runtime network dependency, no external URLs, no fabricated users or classroom outcomes, no AI service at runtime, and formula-injection-safe CSV export.
+Confirmed capabilities are seeded STEM and writing solutions, a varying fault count that can be zero, exact-segment grading, six error classes with accepted second labels, an unscored key concept checklist, correction entry, confidence capture, first-attempt locking after feedback or reveal, completion-aware pooled scoring, blind-spot radar, session persistence, a Show me tour with a first-error preview, dark and light themes, keyboard access, CSV, Markdown, and JSON export. Constraints are no runtime network dependency, no external URLs, no fabricated users or classroom outcomes, no AI service at runtime, and formula-injection-safe CSV export.
 
 ## Brand Commitments
 

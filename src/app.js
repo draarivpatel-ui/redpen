@@ -95,7 +95,7 @@ function activeAnnotations() {
 }
 
 // A revealed case counts as finished evidence in either view: the stored completions of the
-// student, or the cases the guided demo has revealed.
+// student, or the cases the Show me tour has revealed.
 function activeCompletedCases() {
   return state.viewMode === 'student' ? state.progress.completedCases : state.demo.revealedCases;
 }
@@ -150,7 +150,7 @@ function initialize() {
     'theme-toggle', 'demo-button', 'export-json', 'export-csv', 'export-markdown', 'reset-progress',
     'case-list', 'case-list-cue', 'storage-state', 'case-title', 'case-meta', 'case-prompt', 'case-code', 'source-packet', 'fault-distribution',
     'segments', 'finish-case', 'finish-confirm', 'finish-confirm-accept', 'finish-confirm-cancel',
-    'grader-content', 'feedback-panel', 'demo-banner', 'demo-note', 'return-student',
+    'grader-content', 'feedback-panel', 'demo-banner', 'demo-note', 'catch-first-error', 'return-student',
     'score-overall', 'score-precision', 'score-recall', 'score-type', 'score-terms', 'score-calibration',
     'score-false-alarm', 'radar-chart', 'radar-summary', 'type-table-body', 'type-table-note', 'trajectory-content', 'case-results', 'recommendation',
     'evidence-mode', 'live-region', 'sw-state'
@@ -192,6 +192,7 @@ function bindStaticControls() {
     persistProgress();
   });
   dom.demoButton.addEventListener('click', startJudgeDemo);
+  dom.catchFirstError.addEventListener('click', catchFirstError);
   dom.returnStudent.addEventListener('click', returnToStudentEvidence);
   dom.exportJson.addEventListener('click', () => downloadReport('json'));
   dom.exportCsv.addEventListener('click', () => downloadReport('csv'));
@@ -258,7 +259,7 @@ function renderCaseList() {
       const score = revealed ? `score ${evaluation.overall}%` : 'score hidden until reveal';
       status.textContent = `${caughtFaultLabel(evaluation, revealed)} · ${score}`;
     } else {
-      status.textContent = 'No local evidence yet';
+      status.textContent = 'Not graded yet';
     }
     button.append(title, meta, status);
     item.appendChild(button);
@@ -368,16 +369,11 @@ function statusLabel(status) {
 
 function renderSegments(caseData) {
   clearChildren(dom.segments);
-  const latestEvaluation = evaluateCaseAttempt(caseData, activeAnnotations());
-  caseData.segments.forEach((segment, index) => {
+  caseData.segments.forEach((segment) => {
     const card = document.createElement('div');
     card.setAttribute('role', 'listitem');
     const status = segmentStatus(caseData, segment);
-    const isEntryCue = index === 0
-      && latestEvaluation.markedCount === 0
-      && !state.selectedSegmentId
-      && !caseIsRevealed(caseData.id);
-    card.className = `segment-card segment-${status}${segment.id === state.selectedSegmentId ? ' selected' : ''}${isEntryCue ? ' segment-entry-cue' : ''}`;
+    card.className = `segment-card segment-${status}${segment.id === state.selectedSegmentId ? ' selected' : ''}`;
     card.dataset.segmentId = segment.id;
 
     const head = document.createElement('div');
@@ -428,12 +424,6 @@ function renderSegments(caseData) {
       missed.innerHTML = `<strong>Seeded ${escapeHtml(errorTypeById(segment.fault.type).shortName)}</strong><span>${escapeHtml(segment.fault.explanation)}</span><em>${escapeHtml(segment.fault.correction)}</em>`;
       card.appendChild(missed);
     }
-    if (index === 0 && latestEvaluation.markedCount === 0) {
-      const hint = document.createElement('p');
-      hint.className = 'first-run-hint';
-      hint.textContent = 'Read the answer as a skeptic. Select the exact step you would mark, choose the error type, write the correction, then submit the annotation. If every step holds up, finish the case without marks.';
-      card.appendChild(hint);
-    }
     dom.segments.appendChild(card);
   });
 }
@@ -471,15 +461,13 @@ function renderGraderPanel() {
   if (!segment) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
-    empty.innerHTML = `<svg class="redpen-stroke-rule" viewBox="0 0 180 12" aria-hidden="true" focusable="false"><path d="M2 8 Q 48 3, 94 7 T 178 5"></path></svg><strong>No step selected</strong><p>Select a line in the answer. Your red pen always attaches to exact evidence, never to a vague impression.</p><p>Keyboard support includes Tab, Enter, arrow movement through steps, Alt plus 1 to ${ERROR_TYPES.length} for error type, and Control plus Enter to submit.</p>`;
-    if (state.viewMode === 'student' && !caseIsRevealed(caseData.id) && caseData.segments.length) {
-      const firstStep = caseData.segments[0];
-      const startButton = makeButton(
-        'button secondary-action empty-state-action',
-        `Inspect ${firstStep.label}`,
-        () => selectSegment(firstStep.id)
-      );
-      empty.appendChild(startButton);
+    if (state.viewMode === 'demo') {
+      empty.innerHTML = '<strong>Show me tour</strong><p>Catch the first error to see the red-pen loop, then continue the guided tour.</p>';
+      if (state.demo.active && state.demo.index === 0) {
+        empty.appendChild(makeButton('button primary-action empty-state-action', 'Catch first error', catchFirstError));
+      }
+    } else {
+      empty.innerHTML = `<strong>Your verdict: Select a step you would challenge.</strong><p>Keyboard support includes Tab, Enter, arrow movement through steps, Alt plus 1 to ${ERROR_TYPES.length} for error type, and Control plus Enter to submit.</p>`;
     }
     dom.graderContent.appendChild(empty);
     renderFeedback();
@@ -646,7 +634,7 @@ function renderDemoGrader(segment) {
   const action = JUDGE_DEMO_SCRIPT.actions.find((item) => item.segmentId === segment.id);
   const annotation = annotationForSegment(activeCase().id, segment.id);
   const title = document.createElement('strong');
-  title.textContent = state.demo.active ? 'Guided demo is grading this step' : 'Guided demo evidence';
+  title.textContent = state.demo.active ? 'Show me tour is grading this step' : 'Show me tour evidence';
   const text = document.createElement('p');
   text.textContent = segment.text;
   panel.append(title, text);
@@ -834,7 +822,7 @@ function renderDashboard() {
   const annotations = activeAnnotations();
   const portfolio = evaluatePortfolio(CASES, annotations, activeCompletedCases());
   dom.evidenceMode.textContent = state.viewMode === 'demo'
-    ? 'Judge demo evidence. These annotations stay separate from your stored student evidence.'
+    ? 'Show me tour evidence. These annotations stay separate from your stored student evidence.'
     : 'Student evidence stored locally in this browser.';
   setText(dom.scoreOverall, rateLabel(portfolio.overall));
   setText(dom.scorePrecision, rateLabel(portfolio.precision));
@@ -979,7 +967,7 @@ function renderCaseResults(portfolio) {
   if (!portfolio.evaluations.length) {
     const empty = document.createElement('p');
     empty.className = 'empty-state compact';
-    empty.textContent = 'No case evidence yet. Finish a grading pass or run the guided demo to see the scoring model.';
+    empty.textContent = 'No case evidence yet. Finish a grading pass or tap Show me to see the scoring model.';
     dom.caseResults.appendChild(empty);
     return;
   }
@@ -1021,18 +1009,54 @@ function startJudgeDemo() {
   state.demo.revealedCases = {};
   state.demo.annotations = [];
   state.demo.index = 0;
-  state.demo.note = 'The guided demo is opening the physics case.';
+  state.demo.note = 'Tap Catch first error to see the red-pen loop, then the tour continues.';
   state.activeCaseId = JUDGE_DEMO_SCRIPT.caseId;
   state.selectedSegmentId = null;
   state.selectedType = null;
   renderAll();
-  announce('Guided judge demo started.');
-  scheduleDemoStep();
+  announce('Show me tour ready. Catch the first error to begin.');
 }
 
-function scheduleDemoStep() {
-  const delay = prefersReducedMotion() ? 120 : 1450;
+function scheduleDemoStep(delay = prefersReducedMotion() ? 120 : 1450) {
   state.demo.timer = window.setTimeout(runDemoStep, delay);
+}
+
+function applyDemoAction(action) {
+  const annotation = createDemoAnnotation(action, state.demo.index);
+  state.demo.annotations = state.demo.annotations.filter((item) => !(item.caseId === annotation.caseId && item.segmentId === annotation.segmentId));
+  state.demo.annotations.push(annotation);
+  state.selectedSegmentId = annotation.segmentId;
+  state.selectedType = annotation.type;
+  state.demo.note = action.note;
+  state.demo.index += 1;
+  return annotation;
+}
+
+function catchFirstError() {
+  if (state.viewMode !== 'demo' || !state.demo.active || state.demo.index !== 0) return;
+  const action = JUDGE_DEMO_SCRIPT.actions[0];
+  if (!action) return;
+  stopDemoTimer();
+  const annotation = applyDemoAction(action);
+  const evaluation = evaluateCaseAttempt(activeCase(), state.demo.annotations);
+  const precision = evaluation.precision === null ? 'Not measured' : `${evaluation.precision}%`;
+  state.demo.note = `First error caught. Precision ${precision}. The plain-English check is open.`;
+  renderAll();
+  const card = dom.segments.querySelector(`[data-segment-id="${CSS.escape(annotation.segmentId)}"]`);
+  if (card) {
+    card.classList.add('segment-instant-strike');
+    card.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+  }
+  const feedbackCard = dom.feedbackPanel.querySelector('.feedback-card');
+  if (feedbackCard) {
+    window.setTimeout(() => {
+      if (!feedbackCard.isConnected) return;
+      feedbackCard.focus({ preventScroll: true });
+      feedbackCard.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+    }, prefersReducedMotion() ? 0 : 550);
+  }
+  announce(`First error caught. Precision ${precision}. Feedback is open.`);
+  scheduleDemoStep(prefersReducedMotion() ? 120 : 3200);
 }
 
 function runDemoStep() {
@@ -1041,18 +1065,12 @@ function runDemoStep() {
     state.demo.active = false;
     state.demo.complete = true;
     state.demo.revealedCases[JUDGE_DEMO_SCRIPT.caseId] = true;
-    state.demo.note = 'Guided demo complete. The scores below were computed by the same deterministic engine used for student work.';
+    state.demo.note = 'Show me tour complete. The scores below were computed by the same deterministic engine used for student work.';
     renderAll();
-    announce('Guided judge demo complete. Demo results are visible.');
+    announce('Show me tour complete. Tour results are visible.');
     return;
   }
-  const annotation = createDemoAnnotation(action, state.demo.index);
-  state.demo.annotations = state.demo.annotations.filter((item) => !(item.caseId === annotation.caseId && item.segmentId === annotation.segmentId));
-  state.demo.annotations.push(annotation);
-  state.selectedSegmentId = annotation.segmentId;
-  state.selectedType = annotation.type;
-  state.demo.note = action.note;
-  state.demo.index += 1;
+  applyDemoAction(action);
   renderAll();
   announce(action.note);
   scheduleDemoStep();
@@ -1079,6 +1097,7 @@ function returnToStudentEvidence() {
 function renderDemoBanner() {
   const visible = state.viewMode === 'demo';
   dom.demoBanner.hidden = !visible;
+  dom.catchFirstError.disabled = !visible || !state.demo.active || state.demo.index !== 0;
   if (visible) {
     setText(dom.demoNote, state.demo.note || JUDGE_DEMO_SCRIPT.description);
   }

@@ -28,7 +28,7 @@ Redpen trains the missing skill directly. The student decides which steps deserv
 - A Key Concept Checklist that lists which rubric terms appear in a repair, unscored, beside the reference repair
 - Error-Catch Calibration scoring from detection F1, error type accuracy, and confidence calibration, pooled across revealed cases, plus per-case result summaries and a longitudinal progress trajectory across completed cases
 - A blind-spot radar chart plus an accessible evidence table
-- A guided one-click judge demo that uses the real scoring engine
+- A Show me tour with a Catch first error instant-strike preview that uses the real scoring engine
 - JSON, CSV, and Markdown reports generated locally
 - Dark and light themes
 - Keyboard-first interaction with skip links, visible focus, native controls, arrow movement through steps, and shortcuts for error types
@@ -63,7 +63,7 @@ npm run check
 npm run verify:browser
 ```
 
-`npm test` runs the deterministic Node test suite of 185 tests. `npm run check` verifies that the file-protocol fallback is current, checks JavaScript syntax, validates local asset references, checks the service-worker inventory, cache-version consistency, and bounded origin wait, inspects manifest and icon structure, scans for external runtime URLs, and enforces the no em dash or en dash writing rule for authored files. `npm run verify:browser` runs the self-contained headless Chrome verification across desktop HTTP, laptop HTTP, tablet HTTP, small-tablet HTTP, mobile HTTP, and direct file opening, including interaction, hidden fault totals before a reveal and after a first mark in the table, the rates, and the exports, a Finish control that does nothing once a case is revealed, feedback restored after a reload, first-attempt locking, a completely clean case, preserved code indentation, a second accepted error type, confirmation before an unmarked case is finished, zero-mark completion evidence, export, theme, guided demo, keyboard movement and layout-independent shortcuts, accessibility structure, rendered contrast, overflow, console-error, offline replay, and loading from the cache against a stalling or unavailable origin.
+`npm test` runs the deterministic Node test suite of 185 tests. `npm run check` verifies that the file-protocol fallback is current, checks JavaScript syntax, validates local asset references, checks the service-worker inventory, cache-version consistency, and bounded origin wait, inspects manifest and icon structure, scans for external runtime URLs, and enforces the no em dash or en dash writing rule for authored files. `npm run verify:browser` runs the self-contained headless Chrome verification across desktop HTTP, a 1280x800 first-fold audit, laptop HTTP, tablet HTTP, small-tablet HTTP, mobile HTTP, and direct file opening, including interaction, neutral initial steps, mobile worksheet ordering, hidden fault totals before a reveal and after a first mark in the table, the rates, and the exports, a Finish control that does nothing once a case is revealed, feedback restored after a reload, first-attempt locking, a completely clean case, preserved code indentation, a second accepted error type, confirmation before an unmarked case is finished, zero-mark completion evidence, export, theme, the Show me tour and its first-error preview, keyboard movement and layout-independent shortcuts, accessibility structure, rendered contrast, overflow, console-error, offline replay, and loading from the cache against a stalling or unavailable origin.
 
 ## How the score works
 
@@ -107,7 +107,7 @@ The number and types of seeded faults in a case stay hidden until the student fi
 
 Finishing a case that has no marks asks for confirmation first, because it records the verdict that every step is correct. That verdict is perfect for a case with no seeded fault and scores zero for any other case. The question reads the same for every case, so it gives nothing away. Feedback for a locked annotation is recomputed from the stored annotation, so its checklist and reference repair are still shown after a reload.
 
-The guided judge demo is deliberately separate from stored student evidence. It can be replayed without contaminating the learner's own calibration record.
+The Show me tour is deliberately separate from stored student evidence. It can be replayed without contaminating the learner's own calibration record.
 
 A scored annotation locks as soon as feedback is released. A finished case also closes to new scored annotations once missed answers are revealed. This makes the local report a first-attempt practice measure rather than an editable answer key. Because Redpen is a local prototype rather than a proctored assessment, a learner can still choose to reset local evidence and begin again honestly.
 
@@ -129,7 +129,7 @@ src/scoring.js             case and portfolio calibration scoring
 src/radar.js               radar geometry and blind-spot summaries
 src/storage.js             local evidence normalization and persistence
 src/exporters.js           JSON, CSV, and Markdown report generation
-src/demo.js                deterministic guided judge demo script
+src/demo.js                deterministic Show me tour script
 src/boot.js                protocol-aware local bootstrap
 src/app.js                 browser interface and interaction logic
 src/file-fallback.js       generated classic-script bundle for file opening
