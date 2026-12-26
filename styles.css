@@ -1862,6 +1862,58 @@ tbody th {
   background: var(--surface);
 }
 
+/* The compact case switcher is a phone affordance only. On wider screens the case folder beside
+   the sheet already keeps every case one click away, so the bar stays out of the desk layout. */
+.mobile-case-bar {
+  display: none;
+}
+
+/* On a phone the case folder moves below the worksheet, so a native select at the top of the
+   workspace keeps all ten cases one tap away without scrolling past the whole sheet. The bar
+   stays under 44px tall so the first steps remain above the fold. */
+@media screen and (max-width: 900px) {
+  .mobile-case-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    grid-column: 1;
+    grid-row: auto;
+    min-width: 0;
+    border: 1px solid var(--rule);
+    border-radius: var(--corner);
+    padding: 0.25rem 0.5rem;
+    background: var(--surface);
+    box-shadow: var(--shadow-small);
+  }
+
+  .mobile-case-label {
+    flex: none;
+    color: var(--ink-soft);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .mobile-case-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 2rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--corner);
+    padding: 0.15rem 0.4rem;
+    background-color: var(--surface-strong);
+    color: var(--ink);
+    font-size: 0.9rem;
+  }
+
+  .mobile-case-select option {
+    background-color: var(--surface-strong);
+    color: var(--ink);
+  }
+}
+
 /* The slip stays beside the sheet down to small laptops, so the pen and the paper share a screen. */
 @media screen and (max-width: 1340px) {
   .app-layout {

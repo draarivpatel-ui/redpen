@@ -16,6 +16,8 @@ const inventory = { cases: CASE_COUNT, segments: steps.length, faults: steps.fil
 let assertions = 0;
 const captures = new Map();
 const contrast = { light: {}, dark: {} };
+// Layout measurements that document where the mobile case switcher lands on a phone.
+const layoutProbes = {};
 
 function check(failures, condition, message) {
   assertions += 1;
@@ -705,8 +707,78 @@ async function verifyCoreFlow(cdp, label, options = {}) {
   const tableFit = await evaluate(cdp, tableFitProbeSource());
   expect(tableFit && tableFit.scrollWidth <= tableFit.clientWidth + 1, `error type table horizontal clipping ${JSON.stringify(tableFit)}`);
 
+  // The mobile case switcher shows only on narrow viewports, stays in sync with the active case,
+  // and never carries a fault count or answer-key hint in its options.
+  const switcher = await evaluate(cdp, `(() => {
+    const bar = document.querySelector('.mobile-case-bar');
+    const select = document.querySelector('#mobile-case-select');
+    const rect = bar ? bar.getBoundingClientRect() : null;
+    const shown = bar ? getComputedStyle(bar).display !== 'none' && bar.getClientRects().length > 0 : false;
+    return {
+      shown,
+      width: window.innerWidth,
+      options: select ? Array.from(select.options).map((option) => option.textContent) : [],
+      value: select ? select.value : '',
+      barHeight: rect ? Math.round(rect.height) : 0,
+      barBottom: rect ? Math.round(rect.bottom) : 0,
+      docTop: rect ? Math.round(rect.top + window.scrollY) : 0,
+      sheetTop: Math.round(document.querySelector('.case-workspace').getBoundingClientRect().top)
+    };
+  })()`);
+  expect(switcher.shown === (switcher.width <= 900), `mobile case switcher shown=${switcher.shown} at viewport ${switcher.width}`);
+  if (switcher.shown) layoutProbes[label] = { viewport: switcher.width, docTop: switcher.docTop, barHeight: switcher.barHeight };
+  if (switcher.shown) {
+    expect(switcher.options.length === CASE_COUNT, `mobile case switcher expected ${CASE_COUNT} options, got ${switcher.options.length}`);
+    expect(switcher.value === 'algebra-quadratic-audit', `mobile case switcher did not start on the active case: ${switcher.value}`);
+    expect(switcher.options.every((text) => /^Case \d+ of \d+: \S/.test(text)), `mobile case switcher option format drifted ${JSON.stringify(switcher.options)}`);
+    expect(switcher.options.every((text) => !/(seeded|fault|score|caught|\d+\s*\/\s*\d+)/i.test(text)), `mobile case switcher leaked an answer-key hint ${JSON.stringify(switcher.options)}`);
+    expect(switcher.barHeight > 0 && switcher.barHeight <= 44, `mobile case switcher bar is not compact: ${switcher.barHeight}px`);
+    expect(switcher.barBottom <= switcher.sheetTop + 1, `mobile case switcher is not above the worksheet ${JSON.stringify(switcher)}`);
+    await evaluate(cdp, `(() => {
+      const select = document.querySelector('#mobile-case-select');
+      select.value = 'chemistry-titration-audit';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await waitFor(cdp, `document.querySelector('#case-title').textContent.includes('Titration')`, `${label} mobile switcher case change`);
+    const switched = await evaluate(cdp, `(() => ({
+      value: document.querySelector('#mobile-case-select').value,
+      title: document.querySelector('#case-title').textContent,
+      totals: document.querySelectorAll('#fault-distribution .distribution-total').length,
+      chips: document.querySelectorAll('#fault-distribution .distribution-chip').length,
+      sidebarCurrent: document.querySelector('.case-card[aria-current="true"]')?.textContent || ''
+    }))()`);
+    expect(switched.value === 'chemistry-titration-audit' && switched.title.includes('Titration'), `mobile switcher did not switch the worksheet ${JSON.stringify(switched)}`);
+    expect(switched.totals === 0 && switched.chips === 0, `mobile switcher revealed a fault count before reveal ${JSON.stringify(switched)}`);
+    expect(switched.sidebarCurrent.includes('Titration'), `sidebar did not follow the mobile switcher ${JSON.stringify(switched)}`);
+    await evaluate(cdp, `(() => {
+      const select = document.querySelector('#mobile-case-select');
+      select.value = 'algebra-quadratic-audit';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await waitFor(cdp, `document.querySelector('#case-title').textContent.includes('Quadratic')`, `${label} mobile switcher return`);
+  }
+
   await evaluate(cdp, `document.querySelector('[data-segment-id="quad-03"] .segment-select').click()`);
   await waitFor(cdp, `document.querySelector('#grader-content form.grader-form') !== null`, `${label} grader form`);
+
+  // Escape inside the grader form clears the selection like the Clear selection button and
+  // returns keyboard focus to the step button, so keyboard users are never trapped in the form.
+  await evaluate(cdp, `document.querySelector('#correction-input').focus({ preventScroll: true })`);
+  await evaluate(cdp, `document.querySelector('#correction-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+  await waitFor(cdp, `document.querySelector('#grader-content form.grader-form') === null`, `${label} escape cleared the form`);
+  const escapeClear = await evaluate(cdp, `(() => ({
+    empty: document.querySelector('#grader-content .empty-state') !== null,
+    focusSegment: document.activeElement ? (document.activeElement.dataset.segmentId || '') : '',
+    pressed: document.querySelector('[data-segment-id="quad-03"] .segment-select').getAttribute('aria-pressed'),
+    selectedCards: document.querySelectorAll('#segments .segment-card.selected').length
+  }))()`);
+  expect(escapeClear.empty, `Escape did not return the grader to its empty state ${JSON.stringify(escapeClear)}`);
+  expect(escapeClear.focusSegment === 'quad-03', `Escape did not return focus to the step button ${JSON.stringify(escapeClear)}`);
+  expect(escapeClear.pressed === 'false' && escapeClear.selectedCards === 0, `Escape left the step selected ${JSON.stringify(escapeClear)}`);
+  // Reopen the form so the graded flow continues on a fresh pass.
+  await evaluate(cdp, `document.querySelector('[data-segment-id="quad-03"] .segment-select').click()`);
+  await waitFor(cdp, `document.querySelector('#grader-content form.grader-form') !== null`, `${label} grader form reopened`);
+
   expect(await evaluate(cdp, `document.getAnimations().length === 0 && getComputedStyle(document.documentElement).scrollBehavior === 'auto'`), 'motion is active under reduced motion');
   if (initial.viewportWidth <= 1220) {
     expect(await evaluate(cdp, `document.activeElement.id === 'grader-heading'`), 'selection did not focus the stacked grader');
@@ -1382,6 +1454,10 @@ async function verifyLayoutOnly(cdp, label, options = {}) {
     viewportHeight: window.innerHeight,
     workspaceTop: document.querySelector('.workspace')?.getBoundingClientRect().top,
     sidebarTop: document.querySelector('.case-sidebar')?.getBoundingClientRect().top,
+    switcherShown: (() => {
+      const bar = document.querySelector('.mobile-case-bar');
+      return bar ? getComputedStyle(bar).display !== 'none' && bar.getClientRects().length > 0 : false;
+    })(),
     steps: Array.from(document.querySelectorAll('#segments .segment-card')).slice(0, 3).map((card) => {
       const rect = card.getBoundingClientRect();
       return { id: card.dataset.segmentId, top: Math.round(rect.top), bottom: Math.round(rect.bottom) };
@@ -1391,6 +1467,7 @@ async function verifyLayoutOnly(cdp, label, options = {}) {
   check(failures, audit.entryCues === 0, `${label}: biased entry cue appears on ${audit.entryCues} steps`);
   check(failures, audit.verdict.includes('Select a step you would challenge.'), `${label}: initial verdict prompt mismatch ${audit.verdict}`);
   check(failures, audit.viewportWidth > 768 || audit.workspaceTop < audit.sidebarTop, `${label}: worksheet does not precede the case directory ${JSON.stringify(audit)}`);
+  check(failures, audit.switcherShown === (audit.viewportWidth <= 900), `${label}: mobile case switcher shown=${audit.switcherShown} at viewport ${audit.viewportWidth}`);
   if (options.firstFold) {
     const ids = audit.steps.map((step) => step.id);
     const expected = ['quad-01', 'quad-02', 'quad-03'];
@@ -1532,6 +1609,7 @@ async function main() {
     assertions,
     inventory,
     contrast,
+    layoutProbes,
     screenshots: Object.fromEntries(captures),
     measurements
   };

@@ -33,6 +33,7 @@ Redpen trains the missing skill directly. The student decides which steps deserv
 - JSON, CSV, and Markdown reports generated locally
 - Dark and light themes
 - Keyboard-first interaction with skip links, visible focus, native controls, arrow movement through steps, and shortcuts for error types
+- A compact native case switcher at the top of the phone layout, so all ten cases stay one tap away without scrolling past the worksheet, with option labels that never reveal a fault count
 - Offline service-worker caching when served over HTTPS or localhost, with the stored copy served whenever the origin errors, stalls, or is unreachable
 - A classic-script fallback for direct `file://` opening where ES modules are blocked
 - Strict local Content Security Policy for scripts, with no inline executable bootstrap code
@@ -66,10 +67,10 @@ npm run verify:browser
 
 Run the tests with Node 22.4 or newer. Browser verification uses Chrome for macOS in a temporary profile with downloads disabled.
 
-- The Node suite passes 195 tests.
-- The static check verifies the generated fallback, 23 JavaScript files and 15 runtime files, including local references, cache versions, manifest and icons.
-- Headless Chrome passes 712 browser assertions across 8 configurations. Desktop (1440x900) and mobile (390x844 at 2x) run the full grading flow over HTTP and `file://`. Layout checks cover 1280x800, 1366x768, 1024x900 and 768x900.
-- The browser checks neutral steps in every case, locked feedback, hidden totals in reports, keyboard navigation, contrast in both themes, reduced motion, print styles, the guided tour and offline replay against unavailable and stalled origins. Six matching pairs of [screenshots](verification/) are compared byte for byte. The 1280x800 first view brings the total to 13 PNGs.
+- The Node suite passes 202 tests.
+- The static check verifies the generated fallback, 24 JavaScript files and 15 runtime files, including local references, cache versions, manifest and icons.
+- Headless Chrome passes 750 browser assertions across 8 configurations. Desktop (1440x900) and mobile (390x844 at 2x) run the full grading flow over HTTP and `file://`. Layout checks cover 1280x800, 1366x768, 1024x900 and 768x900.
+- The browser checks neutral steps in every case, locked feedback, hidden totals in reports, keyboard navigation, the mobile case switcher, Escape to clear a selection, contrast in both themes, reduced motion, print styles, the guided tour and offline replay against unavailable and stalled origins. Six matching pairs of [screenshots](verification/) are compared byte for byte. The 1280x800 first view brings the total to 13 PNGs.
 
 ## How the score works
 
@@ -119,7 +120,7 @@ A scored annotation locks as soon as feedback is released. A finished case also 
 
 ## Accessibility notes
 
-The interface uses semantic landmarks, headings, buttons, radio inputs, labels, live-region feedback, skip links, visible focus indicators, and reduced-motion handling. Step cards can be moved through with arrow keys after focus enters the list. `Alt` plus the physical `1` through `6` digit keys selects an error type when the grading form is active, including on keyboard layouts where the key produces an alternate character. The shortcut is suppressed while editing the correction. `Control` plus `Enter` submits the correction from the textarea. Interactive elements are native HTML controls wherever possible.
+The interface uses semantic landmarks, headings, buttons, radio inputs, labels, live-region feedback, skip links, visible focus indicators, and reduced-motion handling. Step cards can be moved through with arrow keys after focus enters the list. `Alt` plus the physical `1` through `6` digit keys selects an error type when the grading form is active, including on keyboard layouts where the key produces an alternate character. The shortcut is suppressed while editing the correction. `Control` plus `Enter` submits the correction from the textarea. Pressing `Escape` inside the grading form clears the current selection and returns focus to the step button, matching the Clear selection button. On a phone a labeled native select at the top of the workspace switches cases in one tap and stays in sync with the case list. Interactive elements are native HTML controls wherever possible.
 
 ## Project structure
 

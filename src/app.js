@@ -1,4 +1,4 @@
-import { REDPEN_CASES, getCaseById, seededFaultSummary } from './cases.js';
+import { REDPEN_CASES, getCaseById, seededFaultSummary, caseSwitcherLabel } from './cases.js';
 import { ERROR_TYPES, errorTypeById } from './taxonomy.js';
 import { evaluateCaseAttempt, evaluatePortfolio, nextPracticeRecommendation, annotationOutcome, caughtFaultLabel, clampConfidence, finishNeedsConfirmation, latestLockedAnnotation, blindSpotCaughtLabel, unfinishedCatchLabel, unfinishedMarksLabel, countLabel, computeMasteryTrajectory, formatDeltaPoints } from './scoring.js';
 import { rubricTermsLabel } from './correction.js';
@@ -161,6 +161,7 @@ function initialize() {
   for (const id of [
     'theme-toggle', 'demo-button', 'export-json', 'export-csv', 'export-markdown', 'reset-progress',
     'case-list', 'case-list-cue', 'storage-state', 'case-title', 'back-to-step', 'case-prompt', 'case-code', 'source-packet', 'fault-distribution',
+    'mobile-case-select',
     'segments', 'finish-case', 'finish-confirm', 'finish-confirm-accept', 'finish-confirm-cancel',
     'grader-content', 'feedback-panel', 'demo-banner', 'demo-note', 'catch-first-error', 'return-student',
     'score-overall', 'score-precision', 'score-recall', 'score-type', 'score-terms', 'score-calibration',
@@ -174,6 +175,7 @@ function initialize() {
   restoreLockedSelection();
   applyTheme(state.progress.theme || preferredTheme());
   bindStaticControls();
+  buildMobileCaseSwitcher();
   renderAll();
   registerServiceWorker();
 }
@@ -236,6 +238,7 @@ function bindStaticControls() {
 
 function renderAll() {
   renderCaseList();
+  syncMobileCaseSwitcher();
   renderCase();
   renderGraderPanel();
   renderDashboard();
@@ -279,6 +282,28 @@ function renderCaseList() {
     dom.caseList.appendChild(item);
   }
   dom.caseList.scrollLeft = scrollLeft;
+}
+
+// The mobile case switcher is a native select built once from standing case metadata. It routes
+// through selectCase, so it stays in lockstep with the sidebar cards in every mode, including
+// demo mode, and its options never carry a fault count or an answer key.
+function buildMobileCaseSwitcher() {
+  clearChildren(dom.mobileCaseSelect);
+  CASES.forEach((caseData, index) => {
+    const option = document.createElement('option');
+    option.value = caseData.id;
+    option.textContent = caseSwitcherLabel(caseData, index, CASES.length);
+    dom.mobileCaseSelect.appendChild(option);
+  });
+  dom.mobileCaseSelect.addEventListener('change', () => {
+    if (dom.mobileCaseSelect.value !== state.activeCaseId) selectCase(dom.mobileCaseSelect.value);
+  });
+}
+
+// Keep the select pointing at the active case no matter which control changed it, so the bar and
+// the sidebar never disagree about which case is open.
+function syncMobileCaseSwitcher() {
+  if (dom.mobileCaseSelect.value !== state.activeCaseId) dom.mobileCaseSelect.value = state.activeCaseId;
 }
 
 function selectCase(caseId) {
@@ -630,14 +655,25 @@ function renderGraderPanel() {
   submit.type = 'submit';
   submit.className = 'button primary-action';
   submit.textContent = 'Submit annotation';
-  const clear = makeButton('button secondary-action', 'Clear selection', () => {
+  const clearSelection = () => {
     state.selectedSegmentId = null;
     state.selectedType = null;
     renderAll();
     focusStep(segment.id);
-  });
+  };
+  const clear = makeButton('button secondary-action', 'Clear selection', clearSelection);
   actions.append(submit, clear);
   form.appendChild(actions);
+
+  // Escape inside the grading form clears the selection exactly like the Clear selection button
+  // and returns focus to the step button, so keyboard users are never trapped in the form. The
+  // finish confirmation keeps its own Escape handler on a separate element, so the two never
+  // conflict: each only fires while focus is inside its own panel.
+  form.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    clearSelection();
+  });
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
