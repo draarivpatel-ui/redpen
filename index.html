@@ -11,7 +11,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="./assets/brand.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=2026-12-28-1">
+  <link rel="stylesheet" href="./styles.css?v=2026-12-28-2">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to grading workspace</a>
@@ -87,6 +87,15 @@
 
       <aside class="grader-panel" aria-labelledby="grader-heading">
         <h2 id="grader-heading" tabindex="-1">Red pen</h2>
+        <svg class="pen-drawing" viewBox="0 0 320 26" aria-hidden="true" focusable="false">
+          <path class="pen-line" d="M4 20c9-5 15 3 24-1s12-5 20-3"/>
+          <path class="pen-tip" d="M48 16.5 60 11v7z"/>
+          <path class="pen-metal" d="M60 11 82 6v16l-22-4z"/>
+          <path class="pen-barrel" d="M82 5h132v18H82z"/>
+          <path class="pen-cap" d="M214 3.5h88a7 7 0 0 1 7 7v7a7 7 0 0 1-7 7h-88z"/>
+          <path class="pen-metal" d="M210 3.5h5v21h-5zM226 1h62v4h-62z"/>
+          <path class="pen-shine" d="M86 8h120v2.5H86zM220 7.500h80V10h-80z"/>
+        </svg>
         <div id="grader-content"></div>
         <section class="feedback-panel" id="feedback-panel" aria-label="Annotation feedback"></section>
       </aside>
@@ -189,6 +198,6 @@
   <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
   <noscript><p class="noscript-warning">Redpen needs JavaScript because the grading, scoring, offline evidence, and export logic run locally in the browser.</p></noscript>
 
-  <script src="./src/boot.js?v=2026-12-28-1"></script>
+  <script src="./src/boot.js?v=2026-12-28-2"></script>
 </body>
 </html>

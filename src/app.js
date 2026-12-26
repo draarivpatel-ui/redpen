@@ -33,6 +33,11 @@ const state = {
 
 const dom = {};
 
+// Pen marks are decoration beside text that already states the same thing, so they are hidden from
+// assistive technology. A step gets one only after it is challenged or graded.
+const INK_RING = '<svg class="ink ink-ring" viewBox="0 0 80 40" aria-hidden="true" focusable="false"><path pathLength="1" d="M51 5C32 1 5 5 4 20c-1 13 20 17 40 16 19-1 33-7 32-18C75 7 52 2 29 7"/></svg>';
+const INK_TICK = '<svg class="ink ink-tick" viewBox="0 0 46 40" aria-hidden="true" focusable="false"><path pathLength="1" d="M4 23c4 3 7 7 10 13C20 22 29 11 42 4"/></svg>';
+
 function byId(id) {
   return document.getElementById(id);
 }
@@ -120,6 +125,13 @@ function annotationForSegment(caseId, segmentId) {
     if (list[index].caseId === caseId && list[index].segmentId === segmentId) return list[index];
   }
   return null;
+}
+
+// Keeps a short bracket or a short assignment such as x = 2 on one line. Only spaces change.
+function keepMathTogether(text) {
+  return text
+    .replace(/\([^()]{1,14}\)/g, (group) => group.replace(/ /g, '\u00a0'))
+    .replace(/(^|[\s(])([A-Za-z]) = (-?[\d.]+)/g, '$1$2\u00a0=\u00a0$3');
 }
 
 function setText(element, value) {
@@ -315,6 +327,13 @@ function renderFaultDistribution(caseData) {
     dom.faultDistribution.appendChild(hidden);
     return;
   }
+  const { overall } = evaluateCaseAttempt(caseData, activeAnnotations());
+  if (overall !== null) {
+    const grade = document.createElement('span');
+    grade.className = 'case-grade';
+    grade.innerHTML = `<span class="visually-hidden">Case score </span>${escapeHtml(overall)}%${INK_RING}`;
+    dom.faultDistribution.appendChild(grade);
+  }
   const total = document.createElement('span');
   total.className = 'distribution-total';
   total.textContent = summary.total ? countLabel(summary.total, 'seeded fault', 'seeded faults') : 'No seeded faults. Every step is correct.';
@@ -381,6 +400,10 @@ function renderSegments(caseData) {
     const label = document.createElement('span');
     label.className = 'segment-label';
     label.textContent = segment.label;
+    if (segment.id === state.selectedSegmentId || annotationForSegment(caseData.id, segment.id)) {
+      label.classList.add('inked');
+      label.insertAdjacentHTML('beforeend', INK_RING);
+    }
     const kind = document.createElement('span');
     kind.className = 'segment-kind';
     kind.textContent = segment.kind;
@@ -399,7 +422,7 @@ function renderSegments(caseData) {
     audibleLabel.textContent = `${segment.label}. Select this step for grading.`;
     const text = document.createElement('span');
     text.className = 'segment-text';
-    text.textContent = segment.text;
+    text.textContent = keepMathTogether(segment.text);
     select.append(audibleLabel, text);
     select.addEventListener('click', () => selectSegment(segment.id));
 
@@ -426,6 +449,13 @@ function renderSegments(caseData) {
     }
     dom.segments.appendChild(card);
   });
+}
+
+// Plays the pen stroke once, on the step that was just marked.
+function strikeSegment(segmentId) {
+  const card = dom.segments.querySelector(`[data-segment-id="${CSS.escape(segmentId)}"]`);
+  if (card) card.classList.add('segment-instant-strike');
+  return card;
 }
 
 function selectSegment(segmentId) {
@@ -462,7 +492,7 @@ function renderGraderPanel() {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
     if (state.viewMode === 'demo') {
-      empty.innerHTML = '<strong>Show me tour</strong><p>Catch the first error to see the red-pen loop, then continue the guided tour.</p>';
+      empty.innerHTML = '<strong>Show me tour</strong><p>Catch the first error to see the red-pen loop, then continue the Show me tour.</p>';
       if (state.demo.active && state.demo.index === 0) {
         empty.appendChild(makeButton('button primary-action empty-state-action', 'Catch first error', catchFirstError));
       }
@@ -490,7 +520,7 @@ function renderGraderPanel() {
 
   const selected = document.createElement('blockquote');
   selected.className = 'selected-evidence';
-  selected.textContent = segment.text;
+  selected.textContent = keepMathTogether(segment.text);
   form.appendChild(selected);
 
   const typeField = document.createElement('fieldset');
@@ -600,7 +630,7 @@ function renderLockedGrader(segment, annotation) {
   panel.className = 'locked-attempt';
   const selected = document.createElement('blockquote');
   selected.className = 'selected-evidence';
-  selected.textContent = segment.text;
+  selected.textContent = keepMathTogether(segment.text);
   panel.appendChild(selected);
   const title = document.createElement('strong');
   const detail = document.createElement('p');
@@ -701,6 +731,7 @@ function submitGraderForm({ correction, confidence, errorText }) {
   state.selectedType = annotation.type;
   announce('Annotation submitted. Feedback is available below the grading form.');
   renderAll();
+  strikeSegment(annotation.segmentId);
   const feedbackCard = dom.feedbackPanel.querySelector('.feedback-card');
   if (feedbackCard) {
     feedbackCard.focus({ preventScroll: true });
@@ -736,6 +767,7 @@ function renderFeedback() {
     detail.textContent = 'This step is clean in the seeded answer. False alarms lower precision even when the skepticism is useful.';
   }
   card.append(title, detail);
+  if (outcome.detectionCorrect) card.insertAdjacentHTML('beforeend', INK_TICK);
   if (outcome.conceptCheck) {
     card.append(conceptChecklist(outcome.conceptCheck), referenceRepair(outcome.segment.fault.correction));
   }
@@ -815,7 +847,7 @@ function finishActiveCase() {
   announce(`Case review complete. Score ${evaluation.overall} percent. ${outcome}`);
   // Finish is disabled once the case is revealed, so focus moves to the answers that were revealed.
   dom.faultDistribution.focus({ preventScroll: true });
-  dom.caseResults.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+  dom.faultDistribution.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
 }
 
 function renderDashboard() {
@@ -1042,9 +1074,8 @@ function catchFirstError() {
   const precision = evaluation.precision === null ? 'Not measured' : `${evaluation.precision}%`;
   state.demo.note = `First error caught. Precision ${precision}. The plain-English check is open.`;
   renderAll();
-  const card = dom.segments.querySelector(`[data-segment-id="${CSS.escape(annotation.segmentId)}"]`);
+  const card = strikeSegment(annotation.segmentId);
   if (card) {
-    card.classList.add('segment-instant-strike');
     card.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
   }
   const feedbackCard = dom.feedbackPanel.querySelector('.feedback-card');
@@ -1072,6 +1103,7 @@ function runDemoStep() {
   }
   applyDemoAction(action);
   renderAll();
+  strikeSegment(action.segmentId);
   announce(action.note);
   scheduleDemoStep();
 }
