@@ -1,4 +1,4 @@
-const REDPEN_CACHE = 'redpen-offline-2026-12-28-8';
+const REDPEN_CACHE = 'redpen-offline-2026-12-28-9';
 
 const PRECACHE_URLS = [
   './',
@@ -86,7 +86,15 @@ async function cachedCopyOrOrigin(event) {
   try {
     const fresh = await fetchFromOrigin(request);
     if (fresh && fresh.ok) {
-      if (fresh.type === 'basic') await cache.put(key, fresh.clone());
+      // A quota or serialization failure inside cache.put must not discard a perfectly good
+      // fresh response. The put gets its own try/catch so the fresh copy is still served.
+      if (fresh.type === 'basic') {
+        try {
+          await cache.put(key, fresh.clone());
+        } catch (_) {
+          // The fresh response is still returned; only the cache update was skipped.
+        }
+      }
       return fresh;
     }
     if (cached) {

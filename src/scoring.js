@@ -1,10 +1,13 @@
 import { ERROR_TYPES, ERROR_TYPE_IDS, errorTypeById, faultAcceptsType } from './taxonomy.js';
 import { checkKeyConcepts } from './correction.js';
 
+// Confidence is bounded to the 50-100 domain the UI offers. The floor is enforced here in the
+// engine and again in storage normalization, so a legacy or hand-edited record below 50 cannot
+// reach scoring or survive a storage round trip. The fallback for nonnumeric input is 60.
 export function clampConfidence(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return 60;
-  return Math.max(0, Math.min(100, Math.round(number)));
+  return Math.max(50, Math.min(100, Math.round(number)));
 }
 
 export function latestAnnotationsBySegment(annotations, caseId) {
@@ -95,10 +98,14 @@ export const HEADLINE_WEIGHTS = Object.freeze({ detection: 0.5, type: 0.3, calib
 // things only: which steps were marked, how they were classified, and how confident each mark was.
 // The written repair is never an input, because a word search cannot judge an explanation.
 //
-// With seeded faults, the whole score is gated by detection F1. Type accuracy and calibration
-// earn their weight only inside that gate, so marking every step cannot outscore careful partial
-// work: false alarms lower precision and so lower F1, and missed faults lower recall and so lower
-// F1. Marks that catch nothing earn nothing because F1 is zero.
+// With seeded faults, the whole score is gated by detection F1 and then by an anti-spam multiplier
+// that shrinks as the false-alarm share of clean steps rises. Type accuracy and calibration earn
+// their weight only inside that gate, so marking every step cannot outscore catching even one
+// fault cleanly: false alarms lower precision, lower F1, and shrink the anti-spam multiplier,
+// while missed faults lower recall and so lower F1. Marks that catch nothing earn nothing because
+// F1 is zero. The anti-spam multiplier is 1 / (1 + falsePositiveRate), so a clean record keeps the
+// full F1 value and a mark-everything record halves it before type and calibration are applied.
+// Regression tests cover all ten cases and prove mark-all scores strictly below one careful catch.
 //
 // Without seeded faults, F1 and type accuracy have no meaning. The share of clean steps left
 // unmarked stands in for both, and leaving every step unmarked is the perfect answer.
@@ -112,7 +119,9 @@ export function headlineScore01({ faults, clean, marks, caught, typeCorrect, fal
   const precision = ratio(caught, marks);
   const recall = ratio(caught, faults);
   const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
-  return f1 * (detection + (type * ratio(typeCorrect, caught)) + (calibration * calibration01));
+  const falsePositiveRate = ratio(falsePositives, clean);
+  const antiSpamGate = 1 / (1 + falsePositiveRate);
+  return f1 * antiSpamGate * (detection + (type * ratio(typeCorrect, caught)) + (calibration * calibration01));
 }
 
 export function evaluateCaseAttempt(caseData, annotations) {

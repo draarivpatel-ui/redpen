@@ -21,9 +21,9 @@ export const JUDGE_DEMO_SCRIPT = Object.freeze({
     Object.freeze({
       segmentId: 'proj-02',
       type: 'boundary-error',
-      confidence: 41,
+      confidence: 50,
       correction: 'Check the displacement sign and initial height boundary before accepting this kinematic setup.',
-      note: 'This tour deliberately marks a clean equation at low confidence so the false-alarm feedback is visible.'
+      note: 'This tour deliberately marks a clean equation at the minimum 50 percent confidence so the false-alarm feedback is visible.'
     }),
     Object.freeze({
       segmentId: 'proj-07',

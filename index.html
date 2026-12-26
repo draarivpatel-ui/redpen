@@ -11,7 +11,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="./assets/brand.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=2026-12-28-8">
+  <link rel="stylesheet" href="./styles.css?v=2026-12-28-9">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to grading workspace</a>
@@ -150,7 +150,7 @@
         <p id="calibration-feedback" class="calibration-feedback" hidden></p>
         <details class="score-method">
           <summary>How the calibration score is built</summary>
-          <p>The score has three parts. Detection F1 counts for 50 percent and balances the faults you caught against the marks you made, so a false alarm costs points. Error type accuracy counts for 30 percent and confidence calibration for 20 percent. The whole score is gated by F1, so marking every step cannot outscore careful partial work: false alarms lower precision and missed faults lower recall, and both lower F1. Some steps accept a second defensible error type for full credit.</p>
+          <p>The score has three parts. Detection F1 counts for 50 percent and balances the faults you caught against the marks you made, so a false alarm costs points. Error type accuracy counts for 30 percent and confidence calibration for 20 percent. The whole score is gated by F1 and then by an anti-spam multiplier of 1 / (1 + false-alarm rate), so marking every step scores strictly below catching even one fault cleanly. This is verified by an exhaustive regression test across all 10 cases, every error type, and every valid confidence level. Some steps accept a second defensible error type for full credit.</p>
           <p>A case with no seeded fault is scored on restraint. Finishing it without marks earns 100 percent, and every false alarm lowers the score. When several cases are pooled, a clean case changes the score only through its false alarms.</p>
           <p>Your written repair is not part of the score. The Key Concept Checklist only searches for rubric terms, and keyword overlap cannot judge whether an explanation is correct. Compare each repair with the reference repair yourself.</p>
           <p>The overall score, recall, and false-alarm avoidance count revealed cases only, because they depend on answer-key totals that stay hidden until a case is revealed. Precision, type accuracy, and confidence calibration pool every mark you have made. Calibration uses the squared error of each mark, so opposite confidence mistakes cannot cancel. Marks lock when feedback appears and a case locks when it is revealed.</p>
@@ -210,6 +210,6 @@
   <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
   <noscript><p class="noscript-warning">Redpen needs JavaScript because the grading, scoring, offline evidence, and export logic run locally in the browser.</p></noscript>
 
-  <script src="./src/boot.js?v=2026-12-28-8"></script>
+  <script src="./src/boot.js?v=2026-12-28-9"></script>
 </body>
 </html>

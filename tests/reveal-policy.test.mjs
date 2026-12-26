@@ -367,7 +367,7 @@ test('false alarms and wrong type marks are counted for revealed cases and for u
 test('precision, type accuracy, rubric terms, and confidence calibration still pool unfinished cases', () => {
   const portfolio = evaluatePortfolio(REDPEN_CASES, [
     annotation(QUADRATIC, 'quad-03', 'sign-algebra', 90, 0),
-    annotation(PHYSICS, 'proj-02', 'boundary-error', 40, 1)
+    annotation(PHYSICS, 'proj-02', 'boundary-error', 50, 1)
   ]);
   assert.equal(portfolio.attemptedCases, 2);
   assert.equal(portfolio.unfinishedCases, 2);
@@ -375,7 +375,9 @@ test('precision, type accuracy, rubric terms, and confidence calibration still p
   assert.equal(portfolio.typeAccuracy, 100);
   assert.equal(portfolio.rubricTermsMatched, 2);
   assert.equal(portfolio.rubricTermsTotal, 2);
-  assert.equal(portfolio.calibrationScore, 91.5);
+  // Confidence 90 on a correct mark: (0.9-1)^2 = 0.01. Confidence 50 on a false alarm: (0.5-0)^2 = 0.25.
+  // Mean squared error = 0.13, so calibration score = (1 - 0.13) * 100 = 87.
+  assert.equal(portfolio.calibrationScore, 87);
 });
 
 test('marks waiting in unfinished cases are described with counts alone', () => {

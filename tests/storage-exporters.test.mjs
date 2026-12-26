@@ -58,10 +58,36 @@ test('normalizeAnnotationRecord rejects invalid type, case, and segment referenc
   assert.equal(normalizeAnnotationRecord(validAnnotation({ segmentId: 'bad' }), REDPEN_CASES), null);
 });
 
-test('normalizeAnnotationRecord clamps confidence and truncates overlong correction text', () => {
+test('normalizeAnnotationRecord clamps confidence to the 50-100 domain and truncates overlong correction text', () => {
   const normalized = normalizeAnnotationRecord(validAnnotation({ confidence: 240, correction: 'x'.repeat(4100) }));
   assert.equal(normalized.confidence, 100);
   assert.equal(normalized.correction.length, 4000);
+});
+
+test('normalizeAnnotationRecord enforces the 50 confidence floor on legacy or tampered values', () => {
+  for (const value of [-100, -1, 0, 1, 25, 41, 49, 49.9]) {
+    const normalized = normalizeAnnotationRecord(validAnnotation({ confidence: value }));
+    assert.equal(normalized.confidence, 50, `confidence ${value} should clamp to 50`);
+  }
+  // Boundary and in-domain values pass through unchanged.
+  assert.equal(normalizeAnnotationRecord(validAnnotation({ confidence: 50 })).confidence, 50);
+  assert.equal(normalizeAnnotationRecord(validAnnotation({ confidence: 75 })).confidence, 75);
+  assert.equal(normalizeAnnotationRecord(validAnnotation({ confidence: 100 })).confidence, 100);
+  // Nonnumeric input falls back to the neutral 60. Number(null) is 0, which is finite,
+  // so null clamps to the 50 floor rather than triggering the fallback.
+  assert.equal(normalizeAnnotationRecord(validAnnotation({ confidence: 'abc' })).confidence, 60);
+  assert.equal(normalizeAnnotationRecord(validAnnotation({ confidence: undefined })).confidence, 60);
+  assert.equal(normalizeAnnotationRecord(validAnnotation({ confidence: null })).confidence, 50);
+});
+
+test('normalizeAnnotationRecord round-trips the 50 floor through storage', () => {
+  const storage = createMemoryStorage();
+  const tampered = validAnnotation({ confidence: 0 });
+  const progress = normalizeProgressRecord({ annotations: [tampered] }, REDPEN_CASES);
+  assert.equal(progress.annotations[0].confidence, 50);
+  saveProgressToStorage(storage, progress);
+  const loaded = loadProgressFromStorage(storage, REDPEN_CASES);
+  assert.equal(loaded.annotations[0].confidence, 50);
 });
 
 test('normalizeAnnotationRecord repairs missing timestamps and sources deterministically', () => {
@@ -71,7 +97,7 @@ test('normalizeAnnotationRecord repairs missing timestamps and sources determini
 });
 
 test('normalizeProgressRecord deduplicates annotations by case and segment with the last record winning', () => {
-  const first = validAnnotation({ id: 'first', confidence: 20 });
+  const first = validAnnotation({ id: 'first', confidence: 50 });
   const second = validAnnotation({ id: 'second', confidence: 90 });
   const progress = normalizeProgressRecord({ annotations: [first, second] }, REDPEN_CASES);
   assert.equal(progress.annotations.length, 1);
@@ -340,9 +366,32 @@ test('sanitizeStudentCode strips path separators, formula prefixes, and trims le
   assert.equal(sanitizeStudentCode(42), '');
 });
 
+test('sanitizeStudentCode neutralizes multi-character and whitespace-padded formula prefixes', () => {
+  // Multi-character formula prefixes are fully stripped, not just the first character.
+  assert.equal(sanitizeStudentCode('==cmd'), 'cmd');
+  assert.equal(sanitizeStudentCode('==double'), 'double');
+  assert.equal(sanitizeStudentCode('++cmd'), 'cmd');
+  assert.equal(sanitizeStudentCode('--cmd'), 'cmd');
+  assert.equal(sanitizeStudentCode('@@cmd'), 'cmd');
+  // Leading whitespace, tabs, CR, and LF before a formula character are also stripped.
+  assert.equal(sanitizeStudentCode('  =cmd'), 'cmd');
+  assert.equal(sanitizeStudentCode('\t=cmd'), 'cmd');
+  assert.equal(sanitizeStudentCode('\r=cmd'), 'cmd');
+  assert.equal(sanitizeStudentCode('\n=cmd'), 'cmd');
+  assert.equal(sanitizeStudentCode(' \t\r\n=cmd'), 'cmd');
+  assert.equal(sanitizeStudentCode('  +SUM(A1)'), 'SUM(A1)');
+  // Ordinary text and strict finite numbers pass through unchanged.
+  assert.equal(sanitizeStudentCode('period-3-row-7'), 'period-3-row-7');
+  assert.equal(sanitizeStudentCode('42'), '42');
+  assert.equal(sanitizeStudentCode('3.14'), '3.14');
+  assert.equal(sanitizeStudentCode('row-7'), 'row-7');
+});
+
 test('normalizeProgressRecord stores a sanitized student code', () => {
   const progress = normalizeProgressRecord({ studentCode: '=HYPERLINK("bad")' }, REDPEN_CASES);
   assert.equal(progress.studentCode, 'HYPERLINK(bad)');
+  const multiPrefix = normalizeProgressRecord({ studentCode: '==cmd' }, REDPEN_CASES);
+  assert.equal(multiPrefix.studentCode, 'cmd');
   const empty = normalizeProgressRecord({}, REDPEN_CASES);
   assert.equal(empty.studentCode, '');
 });

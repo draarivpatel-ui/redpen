@@ -132,3 +132,18 @@ test('no case in the bank shares a segment id with the demo script outside the d
     }
   }
 });
+
+test('every demo confidence value is inside the enforced 50-100 domain', () => {
+  for (const action of JUDGE_DEMO_SCRIPT.actions) {
+    assert.ok(
+      Number.isFinite(action.confidence) && action.confidence >= 50 && action.confidence <= 100,
+      `demo action ${action.segmentId} has confidence ${action.confidence}, outside 50-100`
+    );
+  }
+  for (const annotation of createDemoAnnotations()) {
+    assert.ok(
+      annotation.confidence >= 50 && annotation.confidence <= 100,
+      `demo annotation ${annotation.segmentId} has confidence ${annotation.confidence}, outside 50-100`
+    );
+  }
+});

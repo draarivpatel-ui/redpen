@@ -35,9 +35,12 @@ function annotation(caseId, segmentId, type, confidence = 80, correction = null,
   };
 }
 
-test('clampConfidence rounds finite values into the zero to one hundred range', () => {
+test('clampConfidence rounds finite values into the fifty to one hundred range', () => {
   assert.equal(clampConfidence(88.4), 88);
-  assert.equal(clampConfidence(-20), 0);
+  assert.equal(clampConfidence(-20), 50);
+  assert.equal(clampConfidence(0), 50);
+  assert.equal(clampConfidence(49), 50);
+  assert.equal(clampConfidence(50), 50);
   assert.equal(clampConfidence(130), 100);
   assert.equal(clampConfidence('72'), 72);
 });
@@ -45,6 +48,15 @@ test('clampConfidence rounds finite values into the zero to one hundred range', 
 test('clampConfidence uses the neutral fallback for nonnumeric input', () => {
   assert.equal(clampConfidence('not a number'), 60);
   assert.equal(clampConfidence(undefined), 60);
+});
+
+test('clampConfidence enforces the 50 floor so sub-50 values cannot reach scoring', () => {
+  for (const value of [-100, -1, 0, 1, 25, 49, 49.9]) {
+    assert.equal(clampConfidence(value), 50, `clampConfidence(${value}) should be 50`);
+  }
+  for (const value of [50, 51, 75, 99, 100, 101, 200]) {
+    assert.ok(clampConfidence(value) >= 50 && clampConfidence(value) <= 100, `clampConfidence(${value}) out of domain`);
+  }
 });
 
 test('latestAnnotationsBySegment keeps the last annotation for one segment', () => {
@@ -112,7 +124,7 @@ test('false positives reduce precision and create false alarm segment results', 
   const caseData = getCaseById('physics-projectile-audit');
   const evaluation = evaluateCaseAttempt(caseData, [
     annotation(caseData.id, 'proj-03', 'unit-mismatch', 90),
-    annotation(caseData.id, 'proj-02', 'boundary-error', 40)
+    annotation(caseData.id, 'proj-02', 'boundary-error', 50)
   ]);
   assert.equal(evaluation.correctDetections, 1);
   assert.equal(evaluation.falsePositives, 1);
@@ -124,8 +136,8 @@ test('false positives reduce precision and create false alarm segment results', 
 test('only the latest annotation on a segment affects the evaluation', () => {
   const caseData = getCaseById('physics-projectile-audit');
   const annotations = [
-    annotation(caseData.id, 'proj-02', 'boundary-error', 40, null, 0),
-    annotation(caseData.id, 'proj-02', 'unit-mismatch', 40, null, 1),
+    annotation(caseData.id, 'proj-02', 'boundary-error', 50, null, 0),
+    annotation(caseData.id, 'proj-02', 'unit-mismatch', 50, null, 1),
     annotation(caseData.id, 'proj-03', 'unit-mismatch', 95, null, 2)
   ];
   const evaluation = evaluateCaseAttempt(caseData, annotations);
@@ -162,12 +174,15 @@ test('overconfident false alarms produce the minimum calibration score', () => {
 
 test('calibration cannot be gamed by cancelling opposite confidence mistakes', () => {
   const caseData = getCaseById('physics-projectile-audit');
+  // Underconfident correct mark at the 50 floor: (0.5-1)^2 = 0.25.
+  // Overconfident false alarm at 100: (1-0)^2 = 1.0.
+  // Squared errors add rather than cancel: mean = 0.625.
   const evaluation = evaluateCaseAttempt(caseData, [
-    annotation(caseData.id, 'proj-03', 'unit-mismatch', 0),
+    annotation(caseData.id, 'proj-03', 'unit-mismatch', 50),
     annotation(caseData.id, 'proj-02', 'boundary-error', 100)
   ]);
-  assert.equal(evaluation.calibrationError, 100);
-  assert.equal(evaluation.calibrationScore, 0);
+  assert.equal(evaluation.calibrationError, 62.5);
+  assert.equal(evaluation.calibrationScore, 37.5);
 });
 
 test('annotationOutcome reports expected and chosen type names for a correct detection', () => {
@@ -183,7 +198,7 @@ test('annotationOutcome reports expected and chosen type names for a correct det
 
 test('annotationOutcome identifies a clean segment as a false alarm', () => {
   const caseData = getCaseById('physics-projectile-audit');
-  const outcome = annotationOutcome(caseData, annotation(caseData.id, 'proj-02', 'logical-leap', 20));
+  const outcome = annotationOutcome(caseData, annotation(caseData.id, 'proj-02', 'logical-leap', 50));
   assert.equal(outcome.detectionCorrect, false);
   assert.equal(outcome.typeCorrect, false);
   assert.equal(outcome.conceptCheck, null);
@@ -250,7 +265,7 @@ test('portfolio precision and type accuracy use pooled denominators rather than 
     annotation('algebra-quadratic-audit', 'quad-03', 'sign-algebra', 100),
     annotation(physics.id, 'proj-03', 'unit-mismatch', 100),
     annotation(physics.id, 'proj-05', 'unit-mismatch', 100),
-    ...physics.segments.filter((segment) => !segment.fault).map((segment, index) => annotation(physics.id, segment.id, 'boundary-error', 40, null, index + 3))
+    ...physics.segments.filter((segment) => !segment.fault).map((segment, index) => annotation(physics.id, segment.id, 'boundary-error', 50, null, index + 3))
   ];
   const completedCases = {
     'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z',
@@ -420,7 +435,7 @@ test('headline weights cover detection, type, and calibration and add up to one'
 
 test('marks that catch nothing earn nothing, whatever confidence they carry', () => {
   const caseData = getCaseById('physics-projectile-audit');
-  for (const confidence of [0, 50, 100]) {
+  for (const confidence of [50, 75, 100]) {
     assert.equal(evaluateCaseAttempt(caseData, [annotation(caseData.id, 'proj-02', 'boundary-error', confidence)]).overall, 0);
   }
 });
@@ -601,33 +616,79 @@ test('mastery trajectory handles a zero-fault clean case without distorting catc
   assert.equal(acrossThree.calibrationDelta, 0);
 });
 
-test('F1 gating makes mark-all score strictly below one careful catch per faulty case', () => {
-  // Anti-gaming regression: marking every step as "logical leap" at 40% confidence must
-  // score below careful partial work (one perfect catch per faulty case, zero false alarms).
-  // Verified on the algebra case where logical-leap is not a widely accepted label.
-  const caseData = getCaseById('algebra-quadratic-audit');
-  const markAll = caseData.segments.map((segment, index) => (
-    annotation(caseData.id, segment.id, 'logical-leap', 40, null, index)
-  ));
-  const firstFault = caseData.segments.find((segment) => segment.fault);
-  const careful = [annotation(caseData.id, firstFault.id, firstFault.fault.type, 100, firstFault.fault.correction, 0)];
-  const allInScore = evaluateCaseAttempt(caseData, markAll).overall;
-  const carefulScore = evaluateCaseAttempt(caseData, careful).overall;
-  assert.ok(allInScore < carefulScore, `mark-all ${allInScore} should be below careful ${carefulScore}`);
+test('anti-gaming: mark-all scores strictly below one careful catch across all 10 cases', () => {
+  // Exhaustive anti-gaming regression. For every case in the bank, marking every step with
+  // any single fixed error type at any valid confidence (50, 75, or 100) must score strictly
+  // below catching even one true fault cleanly (correct type, confidence 100, zero false alarms).
+  // The clean case is checked separately: mark-all must score below leaving it unmarked.
+  const ERROR_TYPE_IDS = ['sign-algebra', 'unit-mismatch', 'logical-leap', 'citation-hallucination', 'boundary-error', 'conceptual-confusion'];
+  const CONFIDENCE_LEVELS = [50, 75, 100];
 
-  // At portfolio level across all faulty cases, the same principle holds.
+  for (const caseData of REDPEN_CASES) {
+    const faultySegments = caseData.segments.filter((segment) => segment.fault);
+    const cleanSegments = caseData.segments.filter((segment) => !segment.fault);
+
+    if (faultySegments.length === 0) {
+      // Clean case: mark-all must score below the perfect restrained pass (no marks = 100).
+      for (const type of ERROR_TYPE_IDS) {
+        for (const confidence of CONFIDENCE_LEVELS) {
+          const markAll = caseData.segments.map((segment, index) => (
+            annotation(caseData.id, segment.id, type, confidence, null, index)
+          ));
+          const markAllScore = evaluateCaseAttempt(caseData, markAll).overall;
+          const restrainedScore = evaluateCaseAttempt(caseData, []).overall;
+          assert.ok(
+            markAllScore < restrainedScore,
+            `${caseData.id}: mark-all(${type}@${confidence})=${markAllScore} should be below restrained=${restrainedScore}`
+          );
+        }
+      }
+      continue;
+    }
+
+    // Faulty case: one careful catch with correct type at full confidence.
+    const firstFault = faultySegments[0];
+    const careful = [annotation(caseData.id, firstFault.id, firstFault.fault.type, 100, firstFault.fault.correction, 0)];
+    const carefulScore = evaluateCaseAttempt(caseData, careful).overall;
+
+    for (const type of ERROR_TYPE_IDS) {
+      for (const confidence of CONFIDENCE_LEVELS) {
+        const markAll = caseData.segments.map((segment, index) => (
+          annotation(caseData.id, segment.id, type, confidence, null, index)
+        ));
+        const markAllScore = evaluateCaseAttempt(caseData, markAll).overall;
+        assert.ok(
+          markAllScore < carefulScore,
+          `${caseData.id}: mark-all(${type}@${confidence})=${markAllScore} should be below careful-1-catch=${carefulScore}`
+        );
+      }
+    }
+  }
+});
+
+test('anti-gaming: mark-all portfolio score stays below careful portfolio across all faulty cases', () => {
+  // Portfolio-level check: pooling all faulty cases, a mark-everything strategy with the best
+  // single type at minimum confidence must still score below one careful catch per case.
+  const ERROR_TYPE_IDS = ['sign-algebra', 'unit-mismatch', 'logical-leap', 'citation-hallucination', 'boundary-error', 'conceptual-confusion'];
   const faultyCases = REDPEN_CASES.filter((item) => item.segments.some((segment) => segment.fault));
-  const portfolioMarkAll = faultyCases.flatMap((item) => item.segments.map((segment, index) => (
-    annotation(item.id, segment.id, 'logical-leap', 40, null, index)
-  )));
+  const completedAll = Object.fromEntries(faultyCases.map((item) => [item.id, '2026-01-02T00:00:00.000Z']));
+
   const portfolioCareful = faultyCases.map((item) => {
     const fault = item.segments.find((segment) => segment.fault);
     return annotation(item.id, fault.id, fault.fault.type, 100, fault.fault.correction, 0);
   });
-  const completedAll = Object.fromEntries(faultyCases.map((item) => [item.id, '2026-01-02T00:00:00.000Z']));
-  const portAllIn = evaluatePortfolio(REDPEN_CASES, portfolioMarkAll, completedAll).overall;
-  const portCareful = evaluatePortfolio(REDPEN_CASES, portfolioCareful, completedAll).overall;
-  assert.ok(portAllIn < portCareful, `portfolio mark-all ${portAllIn} should be below careful ${portCareful}`);
+  const carefulPortfolioScore = evaluatePortfolio(REDPEN_CASES, portfolioCareful, completedAll).overall;
+
+  for (const type of ERROR_TYPE_IDS) {
+    const portfolioMarkAll = faultyCases.flatMap((item) => item.segments.map((segment, index) => (
+      annotation(item.id, segment.id, type, 50, null, index)
+    )));
+    const markAllPortfolioScore = evaluatePortfolio(REDPEN_CASES, portfolioMarkAll, completedAll).overall;
+    assert.ok(
+      markAllPortfolioScore < carefulPortfolioScore,
+      `portfolio mark-all(${type}@50)=${markAllPortfolioScore} should be below careful=${carefulPortfolioScore}`
+    );
+  }
 });
 
 test('calibration feedback reports signed gap once five marks are graded', () => {

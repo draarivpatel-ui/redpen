@@ -22,13 +22,19 @@ function validTimestamp(value) {
   return typeof value === 'string' && Number.isFinite(Date.parse(value));
 }
 
+// Strips path separators and any leading spreadsheet-formula prefix. The formula check repeats
+// until no leading = + - @ or tab/CR/LF survives, so multi-character prefixes like "==cmd" or
+// "  \t=cmd" are fully neutralized rather than losing only their first character. Strict finite
+// numbers and ordinary text pass through unchanged.
 export function sanitizeStudentCode(value) {
   if (typeof value !== 'string') return '';
-  return value
-    .replace(/[\\/:*?"<>|]/g, '')
-    .replace(/^\s*[=+\-@]/, '')
-    .slice(0, 64)
-    .trim();
+  let text = value.replace(/[\\/:*?"<>|]/g, '');
+  let previous = '';
+  while (previous !== text) {
+    previous = text;
+    text = text.replace(/^[\s\t\r\n]*[=+\-@][\s\t\r\n]*/, '');
+  }
+  return text.slice(0, 64).trim();
 }
 
 export function normalizeAnnotationRecord(value, cases = null) {
@@ -42,8 +48,10 @@ export function normalizeAnnotationRecord(value, cases = null) {
     if (!caseData || !caseData.segments.some((segment) => segment.id === segmentId)) return null;
   }
   const correction = typeof value.correction === 'string' ? value.correction.slice(0, 4000) : '';
+  // Confidence is clamped to the 50-100 domain the form offers, so a legacy or hand-edited
+  // record below 50 is normalized up to the floor rather than accepted into scoring.
   const confidenceNumber = Number(value.confidence);
-  const confidence = Number.isFinite(confidenceNumber) ? Math.max(0, Math.min(100, Math.round(confidenceNumber))) : 60;
+  const confidence = Number.isFinite(confidenceNumber) ? Math.max(50, Math.min(100, Math.round(confidenceNumber))) : 60;
   const at = validTimestamp(value.at) ? new Date(value.at).toISOString() : '1970-01-01T00:00:00.000Z';
   const source = value.source === 'demo' ? 'demo' : 'student';
   const id = typeof value.id === 'string' && value.id.length <= 160 ? value.id : `${caseId}:${segmentId}:${at}`;

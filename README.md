@@ -31,7 +31,7 @@ Redpen trains the missing skill directly. The student decides which steps deserv
 - Signed calibration feedback after five graded marks, naming overconfidence, underconfidence, or good calibration in plain language
 - An optional local student code that appears in exported filenames and reports, sanitized for filename and spreadsheet safety
 - Classroom-ready CSV exports with per-case scores, recall, false alarms, and missed-fault rows for revealed cases only
-- Explicit confidence selection from 50 to 100 before any grade is submitted
+- Explicit confidence selection from 50 to 100 before any grade is submitted, enforced in the scoring engine and storage normalization so legacy or edited values below 50 clamp to the floor
 - A blind-spot radar chart plus an accessible evidence table, with blind spots requiring at least three seeded faults
 - A Show me tour with a Catch first error instant-strike preview that uses the real scoring engine and scrolls to the results on completion
 - JSON, CSV, and Markdown reports generated locally
@@ -72,7 +72,7 @@ npm run verify:browser
 
 Run the tests with Node 20 or newer. Browser verification uses Chrome for macOS in a temporary profile with downloads disabled.
 
-- The Node suite passes 223 tests.
+- The Node suite passes 229 tests.
 - The static check verifies the generated fallback, 24 JavaScript files and 15 runtime files, including local references, cache versions, manifest and icons.
 - Headless Chrome passes 750 browser assertions across 8 configurations. Desktop (1440x900) and mobile (390x844 at 2x) run the full grading flow over HTTP and `file://`. Layout checks cover 1280x800, 1366x768, 1024x900 and 768x900.
 - The browser checks neutral steps in every case, locked feedback, hidden totals in reports, keyboard navigation, the mobile case switcher, Escape to clear a selection, contrast in both themes, reduced motion, print styles, the guided tour and offline replay against unavailable and stalled origins. Six matching pairs of [screenshots](verification/) are compared byte for byte. The 1280x800 first view brings the total to 13 PNGs.
@@ -85,7 +85,7 @@ Run the tests with Node 20 or newer. Browser verification uses Chrome for macOS 
 | Error type accuracy | 30 percent, inside the F1 gate | Whether the type was the primary label or an accepted second label. |
 | Confidence calibration | 20 percent, inside the F1 gate | One minus the mean squared gap between confidence and outcome over the marked steps. |
 
-The whole score is multiplied by detection F1, so marking every step cannot outscore careful partial work: false alarms lower precision and missed faults lower recall, and both lower F1. Marks that catch nothing earn nothing because F1 is zero.
+The whole score is multiplied by detection F1 and then by an anti-spam multiplier of 1 / (1 + false-alarm rate), where the false-alarm rate is false alarms divided by clean steps. False alarms lower precision, lower F1, and shrink the anti-spam multiplier; missed faults lower recall and so lower F1. Marks that catch nothing earn nothing because F1 is zero. An exhaustive regression test covers all 10 cases and proves that marking every step with any single error type at any valid confidence scores strictly below catching even one fault cleanly. The closest measured margin is on the statistics and computer science cases, where the best mark-all attack scores 31.8 against 40.0 for one careful catch. Across all nine faulty cases pooled, the best mark-all portfolio scores 23.7 against 50.0 for one careful catch per case.
 
 A case with no seeded fault has no F1. It is scored on the share of steps left unmarked, so finishing it without marks earns 100 percent and each false alarm lowers the score. In a pooled score a clean case counts only through its false alarms.
 

@@ -1074,9 +1074,10 @@ function renderDashboard() {
   if (dashboard) {
     dashboard.classList.toggle('dashboard-empty', portfolio.attemptedCases === 0);
   }
+  const totalCaseCount = CASES.length;
   dom.evidenceMode.textContent = state.viewMode === 'demo'
     ? 'Show me tour evidence. These annotations stay separate from your stored student evidence.'
-    : 'Student evidence stored locally in this browser.';
+    : `Student evidence stored locally in this browser. Headline score pools ${portfolio.revealedCases} of ${totalCaseCount} cases revealed.`;
   setText(dom.scoreOverall, rateLabel(portfolio.overall));
   setText(dom.scorePrecision, rateLabel(portfolio.precision));
   setText(dom.scoreRecall, rateLabel(portfolio.recall));
