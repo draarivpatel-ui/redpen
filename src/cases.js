@@ -895,11 +895,12 @@ export function seededFaultSummary(caseData, revealed) {
   return Object.freeze({ revealed: true, total: getFaultySegments(caseData).length, types: Object.freeze(types) });
 }
 
-// The compact case switcher shows only standing display metadata: the case position, the title,
-// and the subject. It never reads a segment fault, so it cannot leak a seeded fault count, an
-// error type, or a correction for a case that is still ungraded.
+// The compact case switcher shows only standing display metadata: the case position and the
+// title. The subject is dropped so a 390px phone never cuts the label off mid-word. It never
+// reads a segment fault, so it cannot leak a seeded fault count, an error type, or a
+// correction for a case that is still ungraded.
 export function caseSwitcherLabel(caseData, index, total) {
-  return `Case ${index + 1} of ${total}: ${caseData.title} · ${caseData.subject}`;
+  return `Case ${index + 1} of ${total}: ${caseData.title}`;
 }
 
 export function validateCaseBank(cases = REDPEN_CASES) {

@@ -265,6 +265,19 @@ h3 {
   border-radius: var(--corner);
 }
 
+/* On desktop the export menu stays open (set in the HTML and maintained by app.js) and lays its
+   buttons out inline, so the summary label is hidden and the group reads exactly like the old
+   always-visible button row. On small screens app.js removes the open attribute and the same
+   element collapses into a native dropdown (see the 640px media query). */
+.export-menu {
+  display: inline-flex;
+  align-items: center;
+}
+
+.export-menu > .export-summary {
+  display: none;
+}
+
 .button {
   min-height: 2.5rem;
   border: 1.5px solid transparent;
@@ -1117,6 +1130,36 @@ h3 {
 
 .empty-state p {
   font-size: 0.93rem;
+}
+
+.empty-state-steps {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: empty-step;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.empty-state-steps li {
+  counter-increment: empty-step;
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  color: var(--ink-soft);
+  font-size: 0.93rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.empty-state-steps li::before {
+  content: counter(empty-step) ".";
+  flex: none;
+  min-width: 1.1rem;
+  color: var(--pen);
+  font-family: var(--serif);
+  font-weight: 700;
+  text-align: right;
 }
 
 .empty-state.compact {
@@ -2134,7 +2177,8 @@ tbody th {
   }
 
   .app-header {
-    padding: 0.55rem 0.75rem 0.85rem;
+    padding: 0.4rem 0.75rem 0.55rem;
+    gap: 0.4rem;
   }
 
   .brand-mark {
@@ -2149,6 +2193,7 @@ tbody th {
   .header-actions {
     width: 100%;
     gap: 0.42rem;
+    flex-wrap: nowrap;
   }
 
   .button {
@@ -2159,6 +2204,75 @@ tbody th {
 
   .demo-action {
     flex: 1;
+  }
+
+  /* The export menu collapses into a native dropdown on phones. The summary stays visible as
+     the trigger and the group floats below it, so the header keeps one compact row. When the
+     menu is closed the group is display:none so contrast and focus probes skip it entirely. */
+  .export-menu {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+  }
+
+  .export-menu:not([open]) > .export-group {
+    display: none;
+  }
+
+  .export-menu > .export-summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.4rem;
+    padding: 0.45rem 0.62rem;
+    border: 1.5px solid var(--rule-strong);
+    border-radius: var(--corner);
+    background: transparent;
+    color: var(--ink);
+    font-size: 0.88rem;
+    font-weight: 600;
+    line-height: 1.15;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .export-menu > .export-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .export-menu > .export-summary::after {
+    content: " \25BE";
+    font-size: 0.75em;
+  }
+
+  .export-menu[open] > .export-summary {
+    border-color: var(--ink);
+    background: var(--surface-muted);
+  }
+
+  .export-menu > .export-group {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 60;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 9rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--corner);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  .export-menu > .export-group .ghost-action {
+    width: 100%;
+    border: 0;
+    border-radius: 0;
+    text-align: left;
+  }
+
+  .export-menu > .export-group .ghost-action + .ghost-action {
+    border-top: 1px solid var(--rule-strong);
+    border-left: 0;
   }
 
   .app-layout {
@@ -2265,15 +2379,6 @@ tbody th {
   .form-actions,
   .form-actions .button {
     width: 100%;
-  }
-
-  .export-group {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .export-group .ghost-action {
-    flex: 1;
   }
 }
 
