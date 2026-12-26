@@ -1,6 +1,6 @@
 # Redpen
 
-[Live app](https://aariv.xyz/redpen/) · [Source](https://github.com/draarivpatel-ui/redpen)
+[Live app](https://aariv.xyz/redpen/) · [Source](https://github.com/draarivpatel-ui/redpen) · [Demo video](https://youtu.be/al6_z1zUTWM)
 
 ## In the classroom
 
