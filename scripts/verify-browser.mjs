@@ -1142,10 +1142,26 @@ async function verifyCoreFlow(cdp, label, options = {}) {
     expect(demoMetrics.recall === '100%', `Show me tour recall expected 100%, got ${demoMetrics.recall}`);
     expect(demoMetrics.avoidance === '75%', `Show me tour false-alarm avoidance expected 75%, got ${demoMetrics.avoidance}`);
     expect(/Show me tour evidence/.test(demoMetrics.mode), 'Show me evidence mode label did not render');
-    await evaluate(cdp, `Array.from(document.querySelectorAll('.case-card')).find((button) => button.textContent.includes('Quadratic answer audit')).click()`);
-    await waitFor(cdp, `document.querySelector('#case-title').textContent.includes('Quadratic answer audit')`, 'demo cross-case selection');
-    const crossCaseReveal = await evaluate(cdp, `document.querySelectorAll('.missed-detail').length`);
-    expect(crossCaseReveal === 0, 'Show me tour completion must not reveal an unrelated case');
+
+    // P1 #1: after the tour completes, Finish stays disabled throughout demo mode so no
+    // practice case answer key can be revealed without locking a real student attempt.
+    const finishInDemo = await evaluate(cdp, `(() => ({
+      disabled: document.querySelector('#finish-case').disabled,
+      mode: document.querySelector('#evidence-mode').textContent
+    }))()`);
+    expect(finishInDemo.disabled, 'Finish must stay disabled in demo mode after the tour completes');
+    expect(/Show me tour evidence/.test(finishInDemo.mode), 'demo mode label missing after tour completion');
+    // Clicking Finish in demo mode must not reveal anything.
+    await evaluate(cdp, `document.querySelector('#finish-case').click()`);
+    await delay(150);
+    const afterDemoFinishClick = await evaluate(cdp, `(() => ({
+      missed: document.querySelectorAll('.missed-detail').length,
+      confirmHidden: document.querySelector('#finish-confirm').hidden,
+      total: document.querySelector('#fault-distribution .distribution-total')?.textContent || ''
+    }))()`);
+    expect(afterDemoFinishClick.missed === 0 && afterDemoFinishClick.confirmHidden, `Finish click in demo mode revealed answers ${JSON.stringify(afterDemoFinishClick)}`);
+
+    // Export the demo evidence while still in demo mode on the scripted case.
     await installExportProbe(cdp);
     await evaluate(cdp, `document.querySelector('#export-json').click()`);
     await waitFor(cdp, `window.__redpenExportProbe && window.__redpenExportProbe.length === 1`, `${label} demo export capture`);
@@ -1156,12 +1172,64 @@ async function verifyCoreFlow(cdp, label, options = {}) {
     })()`, true);
     expect(demoExportCount.annotations === 4, `demo export expected 4 demo annotations, got ${JSON.stringify(demoExportCount)}`);
     expect(demoExportCount.completedCases === 1, `demo export expected one isolated demo completion, got ${JSON.stringify(demoExportCount)}`);
+
+    // P1 #1: selecting a different case while in demo mode must leave demo mode first,
+    // so demo state can never be used to reveal another case's answer key.
+    await evaluate(cdp, `Array.from(document.querySelectorAll('.case-card')).find((button) => button.textContent.includes('Civic passage')).click()`);
+    await waitFor(cdp, `document.querySelector('#case-title').textContent.includes('Civic passage')`, 'demo cross-case selection');
+    const crossCaseState = await evaluate(cdp, `(() => ({
+      missed: document.querySelectorAll('.missed-detail').length,
+      mode: document.querySelector('#evidence-mode').textContent,
+      finishDisabled: document.querySelector('#finish-case').disabled
+    }))()`);
+    expect(crossCaseState.missed === 0, 'Show me tour completion must not reveal an unrelated case');
+    expect(/Student evidence/.test(crossCaseState.mode), `selecting another case in demo mode must return to student evidence, got ${JSON.stringify(crossCaseState)}`);
+    expect(!crossCaseState.finishDisabled, 'Finish should be enabled again in student mode on an unrevealed case');
+
+    // P1 #2: a pending finish confirmation must not survive entering Show me.
+    // Select an unmarked case, open its finish confirmation, then enter the tour.
+    await evaluate(cdp, `Array.from(document.querySelectorAll('.case-card')).find((button) => button.textContent.includes('Optimization audit')).click()`);
+    await waitFor(cdp, `document.querySelector('#case-title').textContent.includes('Optimization audit')`, `${label} P1-2 unmarked case selection`);
+    await evaluate(cdp, `document.querySelector('#finish-case').click()`);
+    await waitFor(cdp, `document.querySelector('#finish-confirm').hidden === false`, `${label} P1-2 pre-demo confirmation open`);
+    const confirmBeforeDemo = await evaluate(cdp, `document.querySelector('#finish-confirm').hidden`);
+    expect(confirmBeforeDemo === false, 'P1 #2 setup: confirmation should be open before entering demo');
+    await evaluate(cdp, `document.querySelector('#demo-button').click()`);
+    await waitFor(cdp, `document.querySelector('#catch-first-error') && !document.querySelector('#catch-first-error').disabled`, `${label} P1-2 demo reentry`, 5000);
+    const confirmAfterDemoEntry = await evaluate(cdp, `(() => ({
+      hidden: document.querySelector('#finish-confirm').hidden,
+      missed: document.querySelectorAll('.missed-detail').length,
+      mode: document.querySelector('#evidence-mode').textContent
+    }))()`);
+    expect(confirmAfterDemoEntry.hidden, 'P1 #2: finish confirmation survived entering Show me');
+    expect(confirmAfterDemoEntry.missed === 0, `P1 #2: entering Show me revealed answers ${JSON.stringify(confirmAfterDemoEntry)}`);
+    expect(/Show me tour evidence/.test(confirmAfterDemoEntry.mode), 'P1 #2: demo mode label missing after reentry');
+    // The accepted confirmation must not fire after entering demo mode.
+    await evaluate(cdp, `document.querySelector('#finish-confirm-accept').click()`);
+    await delay(150);
+    const afterGhostAccept = await evaluate(cdp, `(() => ({
+      missed: document.querySelectorAll('.missed-detail').length,
+      mode: document.querySelector('#evidence-mode').textContent
+    }))()`);
+    expect(afterGhostAccept.missed === 0, `P1 #2: ghost confirmation accept revealed answers ${JSON.stringify(afterGhostAccept)}`);
+    expect(/Show me tour evidence/.test(afterGhostAccept.mode), 'P1 #2: ghost accept exited demo mode');
+
+    // Return to student evidence and verify no demo reveal leaked into student state.
     await evaluate(cdp, `document.querySelector('#return-student').click()`);
     await waitFor(cdp, `document.querySelector('#evidence-mode').textContent.includes('Student evidence')`, 'return to student evidence');
     await evaluate(cdp, `Array.from(document.querySelectorAll('.case-card')).find((button) => button.textContent.includes('Horizontal launch')).click()`);
     await waitFor(cdp, `document.querySelector('#case-title').textContent.includes('Horizontal launch')`, 'student physics case selection');
     const leakedDemoReveal = await evaluate(cdp, `document.querySelectorAll('.missed-detail').length`);
     expect(leakedDemoReveal === 0, 'Show me tour reveal must not leak into student evidence');
+    // The student physics case must still be fully gradeable: no locks from demo state.
+    const studentGradeable = await evaluate(cdp, `(() => ({
+      finishDisabled: document.querySelector('#finish-case').disabled,
+      missed: document.querySelectorAll('.missed-detail').length,
+      locked: document.querySelectorAll('.locked-attempt').length,
+      mode: document.querySelector('#evidence-mode').textContent
+    }))()`);
+    expect(!studentGradeable.finishDisabled && studentGradeable.missed === 0 && studentGradeable.locked === 0, `student case must stay gradeable after demo ${JSON.stringify(studentGradeable)}`);
+    expect(/Student evidence/.test(studentGradeable.mode), 'student evidence mode label missing after demo');
     await waitFor(cdp, `(document.querySelector('#evidence-mode')?.textContent || '').includes('Student evidence')`, `${label} return to student evidence`);
   }
 

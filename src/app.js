@@ -282,6 +282,14 @@ function renderCaseList() {
 }
 
 function selectCase(caseId) {
+  // Demo mode is strictly isolated to the scripted example case. Selecting any other case
+  // leaves demo mode first so no answer key can be revealed outside the scripted tour.
+  if (state.viewMode === 'demo' && caseId !== JUDGE_DEMO_SCRIPT.caseId) {
+    stopDemoTimer();
+    state.viewMode = 'student';
+    state.demo.active = false;
+    state.demo.note = '';
+  }
   state.activeCaseId = caseId;
   state.selectedSegmentId = null;
   state.selectedType = null;
@@ -306,7 +314,9 @@ function renderCase() {
   renderFaultDistribution(caseData);
   renderFinishPrompt(caseData);
   renderSegments(caseData);
-  dom.finishCase.disabled = caseIsRevealed(caseData.id) || (state.viewMode === 'demo' && state.demo.active);
+  // Finish is disabled throughout demo mode, whether the tour is active or already complete,
+  // so no practice case answer key can be revealed without locking a real student attempt.
+  dom.finishCase.disabled = caseIsRevealed(caseData.id) || state.viewMode === 'demo';
 }
 
 function renderSourcePacket(caseData) {
@@ -826,7 +836,9 @@ function referenceRepair(text) {
 }
 
 // Revealing a case is a one way step for that case, so Finish does nothing once it is revealed.
+// Demo mode never finishes a case manually: the scripted tour reveals only its own case.
 function requestFinishCase() {
+  if (state.viewMode === 'demo') return;
   const caseData = activeCase();
   if (caseIsRevealed(caseData.id)) return;
   if (!finishNeedsConfirmation(caseData, activeAnnotations())) {
@@ -842,18 +854,16 @@ function requestFinishCase() {
 }
 
 function finishActiveCase() {
+  // Demo mode never finishes a case through this path. The scripted tour marks its own
+  // case revealed directly, so a manual finish here would only expose an answer key.
+  if (state.viewMode === 'demo') return;
   const caseData = activeCase();
   if (caseIsRevealed(caseData.id)) return;
-  if (state.viewMode === 'demo') {
-    state.demo.revealedCases[caseData.id] = true;
-    state.demo.completedAt = new Date().toISOString();
-  } else {
-    state.caseRevealed[caseData.id] = true;
-    state.progress.completedCases[caseData.id] = new Date().toISOString();
-    if (!Array.isArray(state.progress.completionOrder)) state.progress.completionOrder = [];
-    if (!state.progress.completionOrder.includes(caseData.id)) state.progress.completionOrder.push(caseData.id);
-    persistProgress();
-  }
+  state.caseRevealed[caseData.id] = true;
+  state.progress.completedCases[caseData.id] = new Date().toISOString();
+  if (!Array.isArray(state.progress.completionOrder)) state.progress.completionOrder = [];
+  if (!state.progress.completionOrder.includes(caseData.id)) state.progress.completionOrder.push(caseData.id);
+  persistProgress();
   const evaluation = evaluateCaseAttempt(caseData, activeAnnotations());
   state.finishPromptCaseId = null;
   renderAll();
@@ -1061,6 +1071,7 @@ function startJudgeDemo() {
   state.activeCaseId = JUDGE_DEMO_SCRIPT.caseId;
   state.selectedSegmentId = null;
   state.selectedType = null;
+  state.finishPromptCaseId = null;
   renderAll();
   dom.catchFirstError.focus();
   announce('Show me tour ready. Catch the first error to begin.');
@@ -1078,6 +1089,7 @@ function applyDemoAction(action) {
   state.selectedType = annotation.type;
   state.demo.note = action.note;
   state.demo.index += 1;
+  state.finishPromptCaseId = null;
   return annotation;
 }
 
@@ -1086,6 +1098,7 @@ function catchFirstError() {
   const action = JUDGE_DEMO_SCRIPT.actions[0];
   if (!action) return;
   stopDemoTimer();
+  state.finishPromptCaseId = null;
   const annotation = applyDemoAction(action);
   const evaluation = evaluateCaseAttempt(activeCase(), state.demo.annotations);
   const precision = evaluation.precision === null ? 'Not measured' : `${evaluation.precision}%`;
@@ -1114,6 +1127,7 @@ function runDemoStep() {
     state.demo.complete = true;
     state.demo.revealedCases[JUDGE_DEMO_SCRIPT.caseId] = true;
     state.demo.note = 'Show me tour complete. The scores below were computed by the same deterministic engine used for student work.';
+    state.finishPromptCaseId = null;
     renderAll();
     announce('Show me tour complete. Tour results are visible.');
     return;
@@ -1138,6 +1152,7 @@ function returnToStudentEvidence() {
   state.selectedSegmentId = null;
   state.selectedType = null;
   state.feedback = null;
+  state.finishPromptCaseId = null;
   state.activeCaseId = state.progress.activeCaseId || CASES[0].id;
   renderAll();
   dom.demoButton.focus();

@@ -114,10 +114,10 @@ The pilot above comes first. A future version could add teacher-authored case cr
 - Includes JSON, CSV, and Markdown exports with spreadsheet formula-injection escaping.
 - Includes dark and light modes.
 - Includes keyboard navigation and reduced-motion support.
-- Passes 186 tests and a static check covering the fallback, 22 JavaScript files and 15 runtime files.
+- Passes 195 tests and a static check covering the fallback, 23 JavaScript files and 15 runtime files.
 - Proves by regression test that keyword-stuffed wrong corrections never change the score.
 - Includes a fully correct case, so false alarms and restraint are measured too.
-- Passes 699 browser assertions across 8 headless Chrome configurations. All 13 screenshots are regenerated, including six matching HTTP and direct-file pairs on desktop and mobile.
+- Passes 712 browser assertions across 8 headless Chrome configurations. All 13 screenshots are regenerated, including six matching HTTP and direct-file pairs on desktop and mobile.
 - Keeps the seeded fault count and error types of a case hidden until the student reveals it.
 - Serves the stored copy of the app when the site is offline, returns an error, or stops responding.
 

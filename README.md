@@ -66,9 +66,9 @@ npm run verify:browser
 
 Run the tests with Node 22.4 or newer. Browser verification uses Chrome for macOS in a temporary profile with downloads disabled.
 
-- The Node suite passes 186 tests.
-- The static check verifies the generated fallback, 22 JavaScript files and 15 runtime files, including local references, cache versions, manifest and icons.
-- Headless Chrome passes 699 browser assertions across 8 configurations. Desktop (1440x900) and mobile (390x844 at 2x) run the full grading flow over HTTP and `file://`. Layout checks cover 1280x800, 1366x768, 1024x900 and 768x900.
+- The Node suite passes 195 tests.
+- The static check verifies the generated fallback, 23 JavaScript files and 15 runtime files, including local references, cache versions, manifest and icons.
+- Headless Chrome passes 712 browser assertions across 8 configurations. Desktop (1440x900) and mobile (390x844 at 2x) run the full grading flow over HTTP and `file://`. Layout checks cover 1280x800, 1366x768, 1024x900 and 768x900.
 - The browser checks neutral steps in every case, locked feedback, hidden totals in reports, keyboard navigation, contrast in both themes, reduced motion, print styles, the guided tour and offline replay against unavailable and stalled origins. Six matching pairs of [screenshots](verification/) are compared byte for byte. The 1280x800 first view brings the total to 13 PNGs.
 
 ## How the score works
