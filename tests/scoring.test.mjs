@@ -309,7 +309,7 @@ test('recommendation chooses practice for the weakest measured blind spot', () =
   assert.notEqual(recommendation.caseId, 'algebra-quadratic-audit');
 });
 
-test('recommendation avoids completed cases while an unrevealed weak-type case remains', () => {
+test('recommendation chooses the next unopened case independently of its faults', () => {
   const annotations = [annotation('algebra-quadratic-audit', 'quad-03', 'logical-leap')];
   const completedCases = {
     'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z',
@@ -318,16 +318,14 @@ test('recommendation avoids completed cases while an unrevealed weak-type case r
   };
   const recommendation = nextPracticeRecommendation(REDPEN_CASES, annotations, completedCases);
   assert.equal(recommendation.kind, 'blind-spot');
-  assert.equal(recommendation.caseId, 'cs-positive-sum-audit');
+  assert.equal(recommendation.caseId, 'physics-projectile-audit');
+  const hidden = REDPEN_CASES.map((item) => completedCases[item.id] ? item : { ...item, segments: [] });
+  assert.deepEqual(nextPracticeRecommendation(hidden, annotations, completedCases), recommendation);
 });
 
-test('recommendation labels weak-type review when every matching case has revealed answers', () => {
+test('recommendation offers targeted review once all cases are revealed', () => {
   const annotations = [annotation('algebra-quadratic-audit', 'quad-03', 'logical-leap')];
-  const completedCases = {
-    'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z',
-    'chemistry-titration-audit': '2026-01-03T00:00:00.000Z',
-    'cs-positive-sum-audit': '2026-01-05T00:00:00.000Z'
-  };
+  const completedCases = Object.fromEntries(REDPEN_CASES.map(({ id }) => [id, '2026-01-05T00:00:00.000Z']));
   const recommendation = nextPracticeRecommendation(REDPEN_CASES, annotations, completedCases);
   assert.equal(recommendation.kind, 'review');
   assert.match(recommendation.message, /revealed answers/);

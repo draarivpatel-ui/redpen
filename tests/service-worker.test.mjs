@@ -95,6 +95,7 @@ function startWorker({ reply = () => new OriginResponse(200, 'fresh') } = {}) {
     },
     self: {
       location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + '/' },
       addEventListener: (type, handler) => handlers.set(type, handler),
       skipWaiting: async () => {},
       clients: { claim: async () => {} }
@@ -277,5 +278,14 @@ test('requests that are not same origin GETs are left to the browser', async () 
   await worker.install();
   assert.equal(worker.send(new WorkerRequest(`${ORIGIN}/src/app.js`, { method: 'POST' })).responded, false);
   assert.equal(worker.send(new WorkerRequest('https://another-origin.test/src/app.js')).responded, false);
+  assert.equal(worker.requested.length, 0);
+});
+
+test('a subdirectory install leaves sibling apps and lookalike paths alone', () => {
+  const worker = startWorker();
+  worker.sandbox.self.registration.scope = ORIGIN + '/redpen/';
+  for (const path of ['/styles.css', '/redpen-other/index.html', '/another/app.js']) {
+    assert.equal(worker.send(new WorkerRequest(ORIGIN + path)).responded, false);
+  }
   assert.equal(worker.requested.length, 0);
 });

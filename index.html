@@ -11,7 +11,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="./assets/brand.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=2026-12-28-2">
+  <link rel="stylesheet" href="./styles.css?v=2026-12-28-3">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to grading workspace</a>
@@ -21,6 +21,7 @@
     <div class="brand-block">
       <img class="brand-mark" src="./assets/brand.svg" alt="" width="44" height="44">
       <h1>Redpen</h1>
+      <a class="button ghost-action cases-link" href="#cases-heading">Cases</a>
     </div>
     <nav class="header-actions" aria-label="Session actions">
       <button class="button ghost-action" type="button" id="theme-toggle">Dark theme</button>
@@ -37,7 +38,7 @@
     <aside class="case-sidebar" aria-labelledby="cases-heading">
       <section class="sidebar-panel">
         <div class="case-list-head">
-          <h2 id="cases-heading">Practice cases</h2>
+          <h2 id="cases-heading" tabindex="-1">Practice cases</h2>
           <span class="case-list-cue" id="case-list-cue">10 cases · swipe</span>
         </div>
         <div class="case-list-wrap">
@@ -55,10 +56,7 @@
     <main class="workspace" id="main" tabindex="-1">
       <section class="case-workspace" aria-labelledby="case-title">
         <div class="case-head">
-          <div>
-            <h2 id="case-title" tabindex="-1">Loading case</h2>
-            <p class="case-meta" id="case-meta"></p>
-          </div>
+          <h2 id="case-title" tabindex="-1">Loading case</h2>
           <button class="button primary-action" type="button" id="finish-case">Finish and reveal case</button>
         </div>
         <div class="finish-confirm" id="finish-confirm" role="group" aria-labelledby="finish-confirm-title" aria-describedby="finish-confirm-text" hidden>
@@ -98,12 +96,12 @@
         </svg>
         <div id="grader-content"></div>
         <section class="feedback-panel" id="feedback-panel" aria-label="Annotation feedback"></section>
+        <button type="button" class="button secondary-action" id="back-to-step" hidden>Back to step</button>
       </aside>
 
       <section class="progress-dashboard" aria-labelledby="calibration-heading">
         <div class="dashboard-head">
           <h2 id="calibration-heading">Error-Catch Calibration</h2>
-          <p id="evidence-mode">Student evidence stored locally in this browser.</p>
         </div>
         <div class="score-grid" role="group" aria-label="Calibration measures">
           <article class="score-card total-score">
@@ -136,6 +134,7 @@
           </article>
         </div>
 
+        <p id="evidence-mode"></p>
         <details class="score-method">
           <summary>How the calibration score is built</summary>
           <p>The score has three parts. Detection F1 counts for 50 percent and balances the faults you caught against the marks you made, so a false alarm costs points. Error type accuracy counts for 30 percent and confidence calibration for 20 percent, and both are multiplied by recall so one sure catch cannot hide missed faults. Some steps accept a second defensible error type for full credit.</p>
@@ -198,6 +197,6 @@
   <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
   <noscript><p class="noscript-warning">Redpen needs JavaScript because the grading, scoring, offline evidence, and export logic run locally in the browser.</p></noscript>
 
-  <script src="./src/boot.js?v=2026-12-28-2"></script>
+  <script src="./src/boot.js?v=2026-12-28-3"></script>
 </body>
 </html>

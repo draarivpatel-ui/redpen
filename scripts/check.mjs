@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { REDPEN_CASES } from '../src/cases.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const failures = [];
@@ -21,7 +22,10 @@ function walk(relative, predicate = () => true) {
   const visit = (path) => {
     const stat = statSync(path);
     if (stat.isDirectory()) {
-      for (const entry of readdirSync(path)) visit(join(path, entry));
+      for (const entry of readdirSync(path)) {
+        if (['.git', 'node_modules', 'verification'].includes(entry)) continue;
+        visit(join(path, entry));
+      }
       return;
     }
     if (predicate(path)) output.push(path);
@@ -83,6 +87,9 @@ for (const relative of runtimeFiles) {
 }
 
 const html = read('index.html');
+if (/class="[^"]*(?:eyebrow|kicker|tagline|case-meta)/i.test(html) || /<\/h[1-3]>\s*<p class="(?:helper|subtitle)/i.test(html)) {
+  fail('Keep headings free of kickers and helper copy');
+}
 if (!/^<!DOCTYPE html>/i.test(html.trim())) fail('index.html must start with a doctype');
 if (!/<html[^>]+lang="en"/.test(html)) fail('index.html is missing lang="en"');
 if (!/<meta name="viewport"/.test(html)) fail('index.html is missing a viewport meta');
@@ -116,7 +123,7 @@ for (const match of css.matchAll(/url\(['"]?([^'")]+)['"]?\)/g)) {
   if (!existsSync(join(ROOT, file))) fail(`styles.css references missing local file ${reference}`);
 }
 if (!/prefers-reduced-motion:\s*reduce/.test(css)) fail('styles.css is missing reduced-motion handling');
-if (!/@media \(max-width: 640px\)/.test(css)) fail('styles.css is missing a small-screen media query');
+if (!/@media (?:screen and )?\(max-width: 640px\)/.test(css)) fail('styles.css is missing a small-screen media query');
 if (!/:focus-visible/.test(css)) fail('styles.css is missing visible focus styling');
 
 const sw = read('sw.js');
@@ -167,6 +174,17 @@ const jsFiles = [
   ...walk('tests', (path) => path.endsWith('.mjs')),
   join(ROOT, 'sw.js')
 ];
+const segments = REDPEN_CASES.flatMap((item) => item.segments);
+for (const file of ['README.md', 'DEVPOST_SUBMISSION_PACK.md']) {
+  const copy = read(file);
+  for (const fact of [
+    `${REDPEN_CASES.length} practice cases`, `${segments.length} segments`,
+    `${segments.filter((step) => step.fault).length} seeded faults`,
+    `${jsFiles.length} JavaScript files`, `${runtimeFiles.length} runtime files`, 'https://aariv.xyz/redpen/'
+  ]) {
+    if (!copy.includes(fact)) fail(`${file} is missing ${fact}`);
+  }
+}
 for (const file of jsFiles) {
   try {
     execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });

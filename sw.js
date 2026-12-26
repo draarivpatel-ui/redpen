@@ -1,4 +1,4 @@
-const REDPEN_CACHE = 'redpen-offline-2026-12-28-2';
+const REDPEN_CACHE = 'redpen-offline-2026-12-28-3';
 
 const PRECACHE_URLS = [
   './',
@@ -111,6 +111,6 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return;
   event.respondWith(cachedCopyOrOrigin(event));
 });

@@ -1,7 +1,6 @@
 # Redpen for ConstructEd 2026
 
-- Live app: https://aariv.xyz/redpen/
-- Source: https://github.com/draarivpatel-ui/redpen
+[Live app](https://aariv.xyz/redpen/) · [Source](https://github.com/draarivpatel-ui/redpen)
 
 ## Project name
 
@@ -21,7 +20,7 @@ Redpen came from a simple inversion. What if the student is not the person recei
 
 Students now receive polished answers before they have built the habit of checking them. Two lines of research describe why that matters.
 
-- **Unguarded AI help can weaken later unaided work.** In a field experiment with nearly a thousand high school math students, access to GPT-4 raised performance while it was available. Students given the plain version then performed worse than students who never had access once it was taken away, and a version with learning safeguards largely avoided that harm (Bastani et al., 2025, first circulated in 2024 as *Generative AI Can Harm Learning*).
+- **Unguarded AI help can weaken later unaided work.** In a field experiment with nearly a thousand high school math students, access to an AI assistant raised performance while it was available. Students given the plain version then performed worse than students who never had access once it was taken away, and a version with learning safeguards largely avoided that harm (Bastani et al., 2025, first circulated in 2024 as *Generative AI Can Harm Learning*).
 - **Reliance has to match reliability.** Lee and See's review of trust in automation argues that people often fail to rely on automation appropriately, and that trust guides reliance when a system is too complex to understand fully (Lee and See, 2004). A student reading a fluent AI solution is in that position.
 
 Redpen trains the missing skill directly. The student decides which steps deserve trust, says how sure they are, and finds out. These studies motivate the design. They did not test Redpen.
@@ -41,11 +40,11 @@ The app then returns immediate deterministic feedback. It separates correct catc
 
 Over a set of cases the student receives an Error-Catch Calibration score. The dashboard shows precision, recall, error type accuracy, false-alarm avoidance, confidence calibration, and a blind-spot radar across the six error types. A student can therefore see not only how many mistakes they caught, but also which error types they miss most often and where their false alarms fall.
 
-The app includes ten practice cases (68 inspectable steps) spanning algebra, physics, chemistry, calculus, statistics, probability, writing, computer science, and geometry. They hold twenty seven seeded faults in total, spread unevenly so a student cannot count down to an expected number.
+The app includes 10 practice cases with 68 segments spanning algebra, physics, chemistry, calculus, statistics, probability, writing, computer science, and geometry. They hold 27 seeded faults in total, spread unevenly so a student cannot count down to an expected number.
 
 ## Why it fits ConstructEd
 
-Redpen is built around understanding and diagnosis rather than answer completion. It treats error detection as a measurable learning skill. Students explain repairs in their own words, and the feedback is tied to exact steps rather than a vague correctness score.
+A teacher can project the quadratic case, let students mark it independently, and then ask pairs to defend one correction and one step they left alone. A correct final answer makes this a useful test of whether students checked the reasoning. The teacher can use the printable worksheet and the error table to plan the next lesson.
 
 The writing cases extend the same verification habits beyond calculation. Students practice catching invented or misattributed evidence and unsupported argumentative jumps.
 
@@ -55,15 +54,11 @@ Redpen is a zero-dependency offline web application built with HTML, CSS, and va
 
 The scoring engine is deterministic. Case data defines each seeded fault, its primary type, any second type a careful grader could defend, a reference correction, an explanation, and a list of key terms. The app calculates precision, recall, type accuracy, confidence calibration, false alarm rate, and blind spots. Portfolio rates are pooled across annotated or finished cases using their natural denominators rather than hidden case averages. Recall and false-alarm avoidance are pooled across revealed cases only, because their denominators come from the answer key of a case, which stays hidden until the case is revealed. A finished grading pass counts even when the student honestly marks nothing. The overall calibration score is measured from revealed cases only and stays unmeasured until the first reveal, because a numeric running value could be solved for hidden answer-key counts. It combines detection F1 at 50 percent, error type accuracy at 30 percent, and confidence calibration at 20 percent, with the last two multiplied by recall so one careful catch cannot hide missed faults. A fully correct case is scored on restraint, so finishing it without marks is a perfect result. Correction text never enters the score.
 
-The interface includes dark and light themes, keyboard access, local JSON, CSV, and Markdown exports, a service worker for offline use over static HTTP, and a Show me tour with a Catch first error preview. The tour uses the same scoring path as student work and intentionally includes one false alarm so judges can see that the system measures more than perfect detection.
+The interface includes dark and light themes, keyboard access, local JSON, CSV, and Markdown exports, a service worker for offline use over HTTPS or localhost, and a Show me tour with a Catch first error preview. The tour uses the same scoring path as student work and intentionally includes one false alarm so judges can see that the system measures more than perfect detection.
 
 ## AI use disclosure
 
-AI coding assistants were used substantially to design, implement, test, and document this prototype for ConstructEd 2026. The contest rules explicitly permit AI assistants and coding agents, and this disclosure is provided in that spirit.
-
-The finished app does not send student work to an AI service. Its runtime scoring is deterministic local logic. The practice cases, reference repairs, key term lists, interface, tests, documentation, and verification scripts were produced with substantial AI assistance and checked through automated tests plus headless browser verification.
-
-No classroom pilot, human usability study, teacher endorsement, school adoption, or human subject testing is claimed. Automated browser checks and deterministic test cases were used. The Show me tour is scripted and deterministic.
+AI coding assistants contributed substantially to the design, code, practice cases, reference repairs, tests and documentation. Scoring runs locally without an AI service. The tour is scripted. Evaluation so far consists of automated checks. No classroom pilot or human usability study has been run.
 
 ## Challenges
 
@@ -119,10 +114,10 @@ The pilot above comes first. A future version could add teacher-authored case cr
 - Includes JSON, CSV, and Markdown exports with spreadsheet formula-injection escaping.
 - Includes dark and light modes.
 - Includes keyboard navigation and reduced-motion support.
-- Includes a deterministic automated suite of 185 tests and static validation checks.
+- Passes 186 tests and a static check covering the fallback, 22 JavaScript files and 15 runtime files.
 - Proves by regression test that keyword-stuffed wrong corrections never change the score.
 - Includes a fully correct case, so false alarms and restraint are measured too.
-- Is verified in headless Chrome across desktop, laptop, tablet, small-tablet, mobile, and direct file opening.
+- Passes 699 browser assertions across 8 headless Chrome configurations. All 13 screenshots are regenerated, including six matching HTTP and direct-file pairs on desktop and mobile.
 - Keeps the seeded fault count and error types of a case hidden until the student reveals it.
 - Serves the stored copy of the app when the site is offline, returns an error, or stops responding.
 

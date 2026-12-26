@@ -1,25 +1,26 @@
 # Redpen
 
-Redpen is an offline grading studio for students who are learning to audit AI-style answers instead of passively trusting them.
+[Live app](https://aariv.xyz/redpen/) · [Source](https://github.com/draarivpatel-ui/redpen)
 
-The product reverses the normal tutor relationship. The student becomes the grader. Each practice case presents a realistic STEM or writing solution. Most hold seeded mistakes and one is fully correct, so nothing can be assumed. The student selects any faulty step, classifies the error type, writes the correction, and receives deterministic feedback on detection, precision, recall, error type, confidence calibration, false alarms, and error-type blind spots. The written correction is shown next to a reference repair for the student to compare, and it is never auto-graded.
+## In the classroom
 
-- Live app: https://aariv.xyz/redpen/
-- Source: https://github.com/draarivpatel-ui/redpen
+For a ConstructEd 2026 warm-up, project **Quadratic answer audit** and ask students to work independently. Which step would they challenge? Ask for a repair and a confidence rating before revealing the answer. Then have pairs explain why a correct final answer can hide a broken calculation.
+
+Students can compare their own corrections with the reference repair and print the annotated worksheet. A teacher can use the error table to choose a follow-up exercise. The checklist counts rubric terms and leaves the judgment of a written explanation to the reader.
 
 ## Why it matters
 
 Students now receive polished answers before they have built the habit of checking them. Two lines of research describe why that matters.
 
-- **Unguarded AI help can weaken later unaided work.** In a field experiment with nearly a thousand high school math students, access to GPT-4 raised performance while it was available. Students given the plain version then performed worse than students who never had access once it was taken away, and a version with learning safeguards largely avoided that harm (Bastani et al., 2025, first circulated in 2024 as *Generative AI Can Harm Learning*).
+- **Unguarded AI help can weaken later unaided work.** In a field experiment with nearly a thousand high school math students, access to an AI assistant raised performance while it was available. Students given the plain version then performed worse than students who never had access once it was taken away, and a version with learning safeguards largely avoided that harm (Bastani et al., 2025, first circulated in 2024 as *Generative AI Can Harm Learning*).
 - **Reliance has to match reliability.** Lee and See's review of trust in automation argues that people often fail to rely on automation appropriately, and that trust guides reliance when a system is too complex to understand fully (Lee and See, 2004). A student reading a fluent AI solution is in that position.
 
 Redpen trains the missing skill directly. The student decides which steps deserve trust, says how sure they are, and finds out. These studies motivate the design. They did not test Redpen.
 
 ## What is inside
 
-- Ten short practice cases (68 inspectable steps) across algebra, physics, chemistry, calculus, statistics, probability, writing, computer science, and geometry
-- Twenty seven seeded faults across six error types, with a fault count that varies by case and can be zero, so students also practice confirming correct work
+- 10 practice cases with 68 segments across algebra, physics, chemistry, calculus, statistics, probability, writing, computer science, and geometry
+- 27 seeded faults across six error types, with a fault count that varies by case and can be zero, so students also practice confirming correct work
 - A second accepted error type on steps where a careful grader could defend either label
 - Exact-step red pen annotations with confidence ratings and written corrections
 - First-attempt integrity locks after feedback, with revealed cases closed to new scored marks
@@ -32,7 +33,7 @@ Redpen trains the missing skill directly. The student decides which steps deserv
 - JSON, CSV, and Markdown reports generated locally
 - Dark and light themes
 - Keyboard-first interaction with skip links, visible focus, native controls, arrow movement through steps, and shortcuts for error types
-- Offline service-worker caching when served over HTTP or HTTPS, with the stored copy served whenever the origin errors, stalls, or is unreachable
+- Offline service-worker caching when served over HTTPS or localhost, with the stored copy served whenever the origin errors, stalls, or is unreachable
 - A classic-script fallback for direct `file://` opening where ES modules are blocked
 - Strict local Content Security Policy for scripts, with no inline executable bootstrap code
 - Zero runtime dependencies, zero external service calls, zero analytics, and no CDN assets
@@ -53,7 +54,7 @@ No install step is required. The repository has no runtime package dependencies.
 
 ## Offline behavior
 
-When served over HTTP or HTTPS, the service worker stores one copy of every app file. Each request tries the origin first but gives up after three seconds. When the origin answers with an error, stalls, or is unreachable, the worker serves the stored copy instead. For the next thirty seconds it then serves stored files before asking the origin again, so a stalled origin costs one short wait per page load rather than one wait per file. Opening `index.html` as a file uses the classic-script fallback and registers no worker.
+When served over HTTPS or localhost, the service worker stores one copy of every app file. Each request tries the origin first but gives up after three seconds. When the origin answers with an error, stalls, or is unreachable, the worker serves the stored copy instead. For the next thirty seconds it then serves stored files before asking the origin again, so a stalled origin costs one short wait per page load rather than one wait per file. Opening `index.html` as a file uses the classic-script fallback and registers no worker.
 
 ## Verify it
 
@@ -63,7 +64,12 @@ npm run check
 npm run verify:browser
 ```
 
-`npm test` runs the deterministic Node test suite of 185 tests. `npm run check` verifies that the file-protocol fallback is current, checks JavaScript syntax, validates local asset references, checks the service-worker inventory, cache-version consistency, and bounded origin wait, inspects manifest and icon structure, scans for external runtime URLs, and enforces the no em dash or en dash writing rule for authored files. `npm run verify:browser` runs the self-contained headless Chrome verification across desktop HTTP, a 1280x800 first-fold audit, laptop HTTP, tablet HTTP, small-tablet HTTP, mobile HTTP, and direct file opening, including interaction, neutral initial steps, mobile worksheet ordering, hidden fault totals before a reveal and after a first mark in the table, the rates, and the exports, a Finish control that does nothing once a case is revealed, feedback restored after a reload, first-attempt locking, a completely clean case, preserved code indentation, a second accepted error type, confirmation before an unmarked case is finished, zero-mark completion evidence, export, theme, the Show me tour and its first-error preview, keyboard movement and layout-independent shortcuts, accessibility structure, rendered contrast, overflow, console-error, offline replay, and loading from the cache against a stalling or unavailable origin.
+Run the tests with Node 22.4 or newer. Browser verification uses Chrome for macOS in a temporary profile with downloads disabled.
+
+- The Node suite passes 186 tests.
+- The static check verifies the generated fallback, 22 JavaScript files and 15 runtime files, including local references, cache versions, manifest and icons.
+- Headless Chrome passes 699 browser assertions across 8 configurations. Desktop (1440x900) and mobile (390x844 at 2x) run the full grading flow over HTTP and `file://`. Layout checks cover 1280x800, 1366x768, 1024x900 and 768x900.
+- The browser checks neutral steps in every case, locked feedback, hidden totals in reports, keyboard navigation, contrast in both themes, reduced motion, print styles, the guided tour and offline replay against unavailable and stalled origins. Six matching pairs of [screenshots](verification/) are compared byte for byte. The 1280x800 first view brings the total to 13 PNGs.
 
 ## How the score works
 
@@ -135,6 +141,7 @@ src/app.js                 browser interface and interaction logic
 src/file-fallback.js       generated classic-script bundle for file opening
 scripts/build-fallback.mjs fallback bundle builder
 scripts/check.mjs          static verification checks
+scripts/verify-browser.mjs Chrome interaction and screenshot checks
 tests/                     deterministic Node test suite
 ```
 
@@ -142,7 +149,7 @@ tests/                     deterministic Node test suite
 
 The practice answers are synthetic teaching artifacts. They are designed to look plausible, and most contain known faults. Every step is judged on its own against the problem and the source packet. Redpen does not claim classroom piloting, human usability study results, or institutional adoption. The checklist is a deterministic word search, not a live AI grading service and not a measure of understanding.
 
-AI coding assistants were used substantially to design, write, test, and document Redpen, including its cases. The running app uses no AI service.
+AI coding assistants contributed substantially to the design, code, practice cases, reference repairs, tests and documentation. Scoring runs locally without an AI service.
 
 ## References
 

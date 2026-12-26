@@ -369,19 +369,8 @@ export function nextPracticeRecommendation(cases, annotations, completedCases = 
   if (weakest) {
     const type = errorTypeById(weakest.id);
     const label = type ? type.shortName : weakest.id;
-    const candidates = (cases || []).filter((caseData) => caseData.segments.some((segment) => segment.fault && segment.fault.type === weakest.id));
-    // New practice for the weak type is an unopened case. A case that has been started is not
-    // inspected, because its answer key stays hidden until it is revealed.
-    const fresh = candidates.find((caseData) => !completed.has(caseData.id) && !attempted.has(caseData.id));
-    if (fresh) {
-      return Object.freeze({
-        kind: 'blind-spot',
-        type: weakest.id,
-        label,
-        caseId: fresh.id,
-        message: `${weakest.name} is the weakest measured category. Practice an unopened case that seeds it deliberately.`
-      });
-    }
+    // A recommendation must never promise that an unseen case contains a specific error.
+    // Only revealed evidence informs the diagnosis. Choose the next worksheet in library order.
     const started = (cases || []).find((caseData) => attempted.has(caseData.id) && !completed.has(caseData.id));
     if (started) {
       return Object.freeze({
@@ -392,15 +381,18 @@ export function nextPracticeRecommendation(cases, annotations, completedCases = 
         message: `${weakest.name} is the weakest measured category so far. Finish a case you have started, because its evidence counts once its answers are revealed.`
       });
     }
-    if (candidates.length) {
-      return Object.freeze({
-        kind: 'review',
-        type: weakest.id,
-        label,
-        caseId: candidates[0].id,
-        message: `${weakest.name} is the weakest measured category, but every case seeding it has revealed answers. Review a prior case rather than counting it as new evidence.`
-      });
-    }
+    const fresh = (cases || []).find((caseData) => !attempted.has(caseData.id));
+    const review = (cases || []).find((caseData) => completed.has(caseData.id)
+      && caseData.segments.some((segment) => segment.fault?.type === weakest.id));
+    return Object.freeze({
+      kind: fresh ? 'blind-spot' : 'review',
+      type: weakest.id,
+      label,
+      caseId: fresh?.id ?? review?.id ?? null,
+      message: fresh
+        ? `${weakest.name} was a blind spot in your finished work. Try ${fresh.title} next. Check each step on its own merits.`
+        : `Review the revealed answers for ${weakest.name} and compare your repairs with the reference.`
+    });
   }
   const unattempted = (cases || []).find((caseData) => !attempted.has(caseData.id));
   if (unattempted) {
