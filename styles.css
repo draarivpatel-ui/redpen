@@ -154,6 +154,7 @@ button:disabled {
   background: var(--ink);
   color: var(--paper);
   padding: 0.65rem 1rem;
+  min-height: 2.75rem;
   text-decoration: none;
   transition: transform 160ms ease-out;
 }
@@ -1913,7 +1914,8 @@ tbody th {
 
 /* On a phone the case folder moves below the worksheet, so a native select at the top of the
    workspace keeps all ten cases one tap away without scrolling past the whole sheet. The bar
-   stays under 44px tall so the first steps remain above the fold. */
+   carries no vertical padding or border of its own, so it stays exactly as tall as the 44px
+   select and the first steps remain above the fold. */
 @media screen and (max-width: 900px) {
   .mobile-case-bar {
     display: flex;
@@ -1922,9 +1924,8 @@ tbody th {
     grid-column: 1;
     grid-row: auto;
     min-width: 0;
-    border: 1px solid var(--rule);
     border-radius: var(--corner);
-    padding: 0.25rem 0.5rem;
+    padding: 0 0.5rem;
     background: var(--surface);
     box-shadow: var(--shadow-small);
   }
@@ -1942,7 +1943,7 @@ tbody th {
     flex: 1 1 auto;
     min-width: 0;
     max-width: 100%;
-    min-height: 2rem;
+    min-height: 2.75rem;
     border: 1px solid var(--rule-strong);
     border-radius: var(--corner);
     padding: 0.15rem 0.4rem;
@@ -2197,9 +2198,18 @@ tbody th {
   }
 
   .button {
-    min-height: 2.4rem;
+    min-height: 2.75rem;
     padding: 0.45rem 0.62rem;
     font-size: 0.88rem;
+  }
+
+  /* Every tappable row on a phone keeps the full 44px finger target, including the
+     disclosure summaries and the floating export choices, not just the buttons. */
+  .source-details summary,
+  .score-method summary,
+  .empty-state summary,
+  .export-menu > .export-group .ghost-action {
+    min-height: 2.75rem;
   }
 
   .demo-action {
@@ -2222,7 +2232,7 @@ tbody th {
   .export-menu > .export-summary {
     display: inline-flex;
     align-items: center;
-    min-height: 2.4rem;
+    min-height: 2.75rem;
     padding: 0.45rem 0.62rem;
     border: 1.5px solid var(--rule-strong);
     border-radius: var(--corner);
