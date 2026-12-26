@@ -11,6 +11,18 @@ test('case library contains ten practice cases and passes its own validation', (
   assert.deepEqual(validateCaseBank(), []);
 });
 
+test('case library locks exact case, segment, and seeded fault counts', () => {
+  assert.equal(REDPEN_CASES.length, 10);
+  assert.equal(ALL_SEGMENTS.length, 68);
+  assert.equal(ALL_FAULTS.length, 27);
+});
+
+test('quadratic step 6 reference repair notes that a negative discriminant yields no real solutions', () => {
+  const quad06 = getCaseById('algebra-quadratic-audit').segments.find((segment) => segment.id === 'quad-06');
+  assert.match(quad06.fault.correction, /negative discriminant/i);
+  assert.match(quad06.fault.correction, /no real solutions/i);
+});
+
 test('validation rejects accepted types that repeat the primary type or each other', () => {
   const withAccepted = (acceptedTypes) => {
     const base = getCaseById('algebra-quadratic-audit');

@@ -11,7 +11,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="./assets/brand.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=2026-12-22-17">
+  <link rel="stylesheet" href="./styles.css?v=2026-12-25-18">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to grading workspace</a>
@@ -36,8 +36,13 @@
   <div class="app-layout">
     <aside class="case-sidebar" aria-labelledby="cases-heading">
       <section class="sidebar-panel">
-        <h2 id="cases-heading">Practice cases</h2>
-        <ul class="case-list" id="case-list"></ul>
+        <div class="case-list-head">
+          <h2 id="cases-heading">Practice cases</h2>
+          <span class="case-list-cue" id="case-list-cue">10 cases · swipe</span>
+        </div>
+        <div class="case-list-wrap">
+          <ul class="case-list" id="case-list"></ul>
+        </div>
       </section>
       <section class="sidebar-panel evidence-panel" aria-labelledby="evidence-heading">
         <h2 id="evidence-heading">Local evidence</h2>
@@ -155,6 +160,11 @@
           </section>
         </div>
 
+        <section class="trajectory-panel" id="trajectory-panel" aria-labelledby="trajectory-heading">
+          <h3 id="trajectory-heading">Progress trajectory</h3>
+          <div class="trajectory-content" id="trajectory-content"></div>
+        </section>
+
         <div class="lower-grid">
           <section aria-labelledby="case-results-heading">
             <h3 id="case-results-heading">Case results</h3>
@@ -178,6 +188,6 @@
   <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
   <noscript><p class="noscript-warning">Redpen needs JavaScript because the grading, scoring, offline evidence, and export logic run locally in the browser.</p></noscript>
 
-  <script src="./src/boot.js?v=2026-12-22-17"></script>
+  <script src="./src/boot.js?v=2026-12-25-18"></script>
 </body>
 </html>

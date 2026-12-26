@@ -78,7 +78,7 @@ export const REDPEN_CASES = Object.freeze([
         text: 'Since x = 2 works, every other candidate must also work because a quadratic equation always has two valid real roots.',
         fault: Object.freeze({
           type: 'logical-leap',
-          correction: 'Each candidate must be substituted separately. The fact that x = 2 works does not prove that x = 3 or any other candidate works.',
+          correction: 'Each candidate must be substituted separately. The fact that x = 2 works does not prove that x = 3 or any other candidate works, and not every quadratic has two real roots because a negative discriminant yields no real solutions.',
           explanation: 'A quadratic can have two real roots, but that fact does not validate a particular candidate. The verification step is evidence only for the value actually tested.',
           concepts: Object.freeze([
             Object.freeze({ id: 'separate-check', label: 'separate check', synonyms: Object.freeze(['separately', 'each candidate', 'substitute x = 3', 'test both']) }),

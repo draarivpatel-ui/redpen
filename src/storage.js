@@ -12,6 +12,7 @@ export function createEmptyProgress(now = '1970-01-01T00:00:00.000Z') {
     theme: 'light',
     annotations: [],
     completedCases: {},
+    completionOrder: [],
     demoRuns: 0
   };
 }
@@ -63,6 +64,22 @@ export function normalizeProgressRecord(raw, cases = null) {
         progress.completedCases[caseId] = new Date(timestamp).toISOString();
       }
     }
+  }
+  const seenCompleted = new Set();
+  if (Array.isArray(raw.completionOrder)) {
+    for (const caseId of raw.completionOrder) {
+      if (typeof caseId === 'string' && progress.completedCases[caseId] && !seenCompleted.has(caseId)) {
+        seenCompleted.add(caseId);
+        progress.completionOrder.push(caseId);
+      }
+    }
+  }
+  const remainingCompleted = Object.keys(progress.completedCases)
+    .filter((caseId) => !seenCompleted.has(caseId))
+    .sort((a, b) => Date.parse(progress.completedCases[a]) - Date.parse(progress.completedCases[b]));
+  for (const caseId of remainingCompleted) {
+    seenCompleted.add(caseId);
+    progress.completionOrder.push(caseId);
   }
   const demoRuns = Number(raw.demoRuns);
   progress.demoRuns = Number.isFinite(demoRuns) ? Math.max(0, Math.min(100000, Math.floor(demoRuns))) : 0;

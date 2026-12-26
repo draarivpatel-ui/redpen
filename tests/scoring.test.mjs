@@ -13,7 +13,10 @@ import {
   headlineScore01,
   HEADLINE_WEIGHTS,
   caughtFaultLabel,
-  countLabel
+  countLabel,
+  orderedCompletedCaseIds,
+  computeMasteryTrajectory,
+  formatDeltaPoints
 } from '../src/scoring.js';
 
 function annotation(caseId, segmentId, type, confidence = 80, correction = null, atIndex = 0) {
@@ -476,4 +479,104 @@ test('countLabel uses the singular for exactly one', () => {
   assert.equal(countLabel(1, 'false alarm', 'false alarms'), '1 false alarm');
   assert.equal(countLabel(0, 'false alarm', 'false alarms'), '0 false alarms');
   assert.equal(countLabel(2, 'false alarm', 'false alarms'), '2 false alarms');
+});
+
+test('mastery trajectory with zero completed cases stays unmeasured and ignores unfinished marks', () => {
+  const marks = [annotation('algebra-quadratic-audit', 'quad-03', 'sign-algebra', 90, null, 0)];
+  const trajectory = computeMasteryTrajectory(REDPEN_CASES, marks, {}, []);
+  assert.equal(trajectory.ready, false);
+  assert.equal(trajectory.completedCount, 0);
+  assert.equal(trajectory.direction, 'unmeasured');
+  assert.equal(trajectory.overallDelta, null);
+  assert.equal(trajectory.catchRateDelta, null);
+  assert.equal(trajectory.calibrationDelta, null);
+  assert.deepEqual(trajectory.history, []);
+  assert.equal(trajectory.strongestCategory, null);
+  assert.equal(trajectory.weakestCategory, null);
+  assert.equal(formatDeltaPoints(null), 'Not measured');
+});
+
+test('mastery trajectory with one completed case records a baseline without deltas', () => {
+  const marks = [annotation('algebra-quadratic-audit', 'quad-03', 'sign-algebra', 100, null, 0)];
+  const completed = { 'algebra-quadratic-audit': '2026-01-02T00:00:00.000Z' };
+  const trajectory = computeMasteryTrajectory(REDPEN_CASES, marks, completed, ['algebra-quadratic-audit']);
+  assert.equal(trajectory.ready, false);
+  assert.equal(trajectory.completedCount, 1);
+  assert.equal(trajectory.direction, 'baseline');
+  assert.equal(trajectory.overallDelta, null);
+  assert.equal(trajectory.catchRateDelta, null);
+  assert.equal(trajectory.calibrationDelta, null);
+  assert.equal(trajectory.firstCase.caseId, 'algebra-quadratic-audit');
+  assert.equal(trajectory.latestCase.caseId, 'algebra-quadratic-audit');
+  assert.match(trajectory.summary, /Baseline set/);
+});
+
+test('mastery trajectory computes signed deltas and strongest and weakest categories across two or more cases', () => {
+  const algebra = getCaseById('algebra-quadratic-audit');
+  const physics = getCaseById('physics-projectile-audit');
+  const marks = [
+    annotation(algebra.id, 'quad-03', 'sign-algebra', 60, null, 0),
+    ...physics.segments.filter((segment) => segment.fault).map((segment, index) => (
+      annotation(physics.id, segment.id, segment.fault.type, 100, segment.fault.correction, index + 1)
+    ))
+  ];
+  const completed = {
+    [physics.id]: '2026-01-03T00:00:00.000Z',
+    [algebra.id]: '2026-01-02T00:00:00.000Z'
+  };
+  assert.deepEqual(orderedCompletedCaseIds(REDPEN_CASES, completed), [algebra.id, physics.id]);
+  const trajectory = computeMasteryTrajectory(REDPEN_CASES, marks, completed);
+  assert.equal(trajectory.ready, true);
+  assert.equal(trajectory.completedCount, 2);
+  assert.equal(trajectory.firstCase.caseId, algebra.id);
+  assert.equal(trajectory.latestCase.caseId, physics.id);
+  assert.equal(trajectory.direction, 'improved');
+  assert.ok(trajectory.overallDelta > 0);
+  assert.equal(trajectory.catchRateDelta, 66.7);
+  assert.equal(trajectory.calibrationDelta, 16);
+  assert.equal(trajectory.strongestCategory.catchPercent, 100);
+  assert.equal(trajectory.weakestCategory.id, 'logical-leap');
+  assert.equal(trajectory.weakestCategory.catchPercent, 0);
+  assert.equal(formatDeltaPoints(trajectory.catchRateDelta), '+66.7 pts');
+  assert.equal(formatDeltaPoints(-4.5), '-4.5 pts');
+  assert.equal(formatDeltaPoints(0), '0 pts');
+});
+
+test('mastery trajectory handles a zero-fault clean case without distorting catch-rate deltas', () => {
+  const algebra = getCaseById('algebra-quadratic-audit');
+  const physics = getCaseById('physics-projectile-audit');
+  const marks = [
+    annotation(algebra.id, 'quad-03', 'sign-algebra', 100, null, 0)
+  ];
+  const twoCaseCompleted = {
+    [algebra.id]: '2026-01-02T00:00:00.000Z',
+    [CLEAN_CASE]: '2026-01-03T00:00:00.000Z'
+  };
+  const withCleanOnly = computeMasteryTrajectory(REDPEN_CASES, marks, twoCaseCompleted, [algebra.id, CLEAN_CASE]);
+  assert.equal(withCleanOnly.ready, true);
+  assert.equal(withCleanOnly.completedCount, 2);
+  assert.equal(withCleanOnly.cleanCasesCount, 1);
+  assert.equal(withCleanOnly.latestCase.isCleanCase, true);
+  assert.equal(withCleanOnly.latestCase.overall, 100);
+  assert.equal(withCleanOnly.overallDelta, 58.3);
+  assert.equal(withCleanOnly.catchRateDelta, null);
+  assert.equal(withCleanOnly.calibrationDelta, null);
+  assert.match(withCleanOnly.summary, /clean case/);
+
+  const threeCaseMarks = [
+    ...marks,
+    ...physics.segments.filter((segment) => segment.fault).map((segment, index) => (
+      annotation(physics.id, segment.id, segment.fault.type, 100, segment.fault.correction, index + 2)
+    ))
+  ];
+  const threeCaseCompleted = {
+    ...twoCaseCompleted,
+    [physics.id]: '2026-01-04T00:00:00.000Z'
+  };
+  const acrossThree = computeMasteryTrajectory(REDPEN_CASES, threeCaseMarks, threeCaseCompleted, [algebra.id, CLEAN_CASE, physics.id]);
+  assert.equal(acrossThree.completedCount, 3);
+  assert.equal(acrossThree.cleanCasesCount, 1);
+  assert.equal(acrossThree.history[1].isCleanCase, true);
+  assert.equal(acrossThree.catchRateDelta, 66.7);
+  assert.equal(acrossThree.calibrationDelta, 0);
 });

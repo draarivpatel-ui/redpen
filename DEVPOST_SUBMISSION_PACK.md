@@ -41,7 +41,7 @@ The app then returns immediate deterministic feedback. It separates correct catc
 
 Over a set of cases the student receives an Error-Catch Calibration score. The dashboard shows precision, recall, error type accuracy, false-alarm avoidance, confidence calibration, and a blind-spot radar across the six error types. A student can therefore see not only how many mistakes they caught, but also which error types they miss most often and where their false alarms fall.
 
-The app includes ten practice cases spanning algebra, physics, chemistry, calculus, statistics, probability, writing, computer science, and geometry. They hold twenty nine seeded faults in total, spread unevenly so a student cannot count down to an expected number.
+The app includes ten practice cases (68 inspectable steps) spanning algebra, physics, chemistry, calculus, statistics, probability, writing, computer science, and geometry. They hold twenty seven seeded faults in total, spread unevenly so a student cannot count down to an expected number.
 
 ## Why it fits ConstructEd
 
@@ -119,7 +119,7 @@ The pilot above comes first. A future version could add teacher-authored case cr
 - Includes JSON, CSV, and Markdown exports with spreadsheet formula-injection escaping.
 - Includes dark and light modes.
 - Includes keyboard navigation and reduced-motion support.
-- Includes a deterministic automated suite of 178 tests and static validation checks.
+- Includes a deterministic automated suite of 185 tests and static validation checks.
 - Proves by regression test that keyword-stuffed wrong corrections never change the score.
 - Includes a fully correct case, so false alarms and restraint are measured too.
 - Is verified in headless Chrome across desktop, laptop, tablet, small-tablet, mobile, and direct file opening.

@@ -439,3 +439,170 @@ export function annotationOutcome(caseData, annotation) {
     chosenTypeName: ERROR_TYPE_IDS.includes(annotation.type) ? errorTypeById(annotation.type).shortName : 'Unknown type'
   });
 }
+
+export function orderedCompletedCaseIds(cases, completedCases = {}, completionOrder = []) {
+  const validIds = new Set((cases || []).map((item) => item.id));
+  const completed = completedCases || {};
+  const ordered = [];
+  const seen = new Set();
+  for (const caseId of Array.isArray(completionOrder) ? completionOrder : []) {
+    if (typeof caseId === 'string' && validIds.has(caseId) && completed[caseId] && !seen.has(caseId)) {
+      seen.add(caseId);
+      ordered.push(caseId);
+    }
+  }
+  const rest = Object.keys(completed)
+    .filter((caseId) => validIds.has(caseId) && completed[caseId] && !seen.has(caseId))
+    .sort((a, b) => {
+      const timeA = Date.parse(completed[a]);
+      const timeB = Date.parse(completed[b]);
+      const finiteA = Number.isFinite(timeA);
+      const finiteB = Number.isFinite(timeB);
+      if (finiteA && finiteB) return timeA - timeB;
+      if (finiteA) return -1;
+      if (finiteB) return 1;
+      return 0;
+    });
+  for (const caseId of rest) {
+    seen.add(caseId);
+    ordered.push(caseId);
+  }
+  return Object.freeze(ordered);
+}
+
+export function formatDeltaPoints(delta) {
+  if (delta === null || !Number.isFinite(delta)) return 'Not measured';
+  if (delta > 0) return `+${delta} pts`;
+  if (delta < 0) return `${delta} pts`;
+  return '0 pts';
+}
+
+// Tracks mastery trajectory strictly across revealed cases, so unfinished answer keys remain hidden.
+export function computeMasteryTrajectory(cases, annotations, completedCases = {}, completionOrder = []) {
+  const orderedIds = orderedCompletedCaseIds(cases, completedCases, completionOrder);
+  const history = orderedIds.map((caseId, index) => {
+    const caseData = (cases || []).find((item) => item.id === caseId);
+    const evaluation = evaluateCaseAttempt(caseData, annotations);
+    return Object.freeze({
+      order: index + 1,
+      caseId: caseData.id,
+      title: caseData.title,
+      completedAt: typeof completedCases[caseId] === 'string' ? completedCases[caseId] : null,
+      overall: evaluation.overall,
+      recall: evaluation.recall,
+      calibrationScore: evaluation.calibrationScore,
+      faultCount: evaluation.faultCount,
+      correctDetections: evaluation.correctDetections,
+      falsePositives: evaluation.falsePositives,
+      isCleanCase: evaluation.faultCount === 0
+    });
+  });
+
+  const blindSpots = computeBlindSpots(cases, annotations, completedCases);
+  const tested = blindSpots.filter((spot) => !spot.untested);
+  const weakestSpot = tested.length
+    ? tested.slice().sort((a, b) => (a.catchRate - b.catchRate) || (b.seeded - a.seeded))[0]
+    : null;
+  const strongestSpot = tested.length
+    ? tested.slice().sort((a, b) => (b.catchRate - a.catchRate) || (b.seeded - a.seeded))[0]
+    : null;
+  const categoriesTied = Boolean(weakestSpot && strongestSpot && weakestSpot.catchRate === strongestSpot.catchRate);
+  const strongestCategory = strongestSpot
+    ? Object.freeze({ id: strongestSpot.id, name: strongestSpot.name, catchPercent: strongestSpot.catchPercent, catchRate: strongestSpot.catchRate })
+    : null;
+  const weakestCategory = weakestSpot
+    ? Object.freeze({ id: weakestSpot.id, name: weakestSpot.name, catchPercent: weakestSpot.catchPercent, catchRate: weakestSpot.catchRate })
+    : null;
+
+  const cleanCasesCount = history.filter((entry) => entry.isCleanCase).length;
+  const faultyHistory = history.filter((entry) => entry.recall !== null);
+  const calibratedHistory = history.filter((entry) => entry.calibrationScore !== null);
+
+  if (history.length === 0) {
+    return Object.freeze({
+      ready: false,
+      completedCount: 0,
+      cleanCasesCount: 0,
+      history: Object.freeze([]),
+      firstCase: null,
+      latestCase: null,
+      overallDelta: null,
+      catchRateDelta: null,
+      calibrationDelta: null,
+      direction: 'unmeasured',
+      strongestCategory: null,
+      weakestCategory: null,
+      categoriesTied: false,
+      summary: 'Complete and reveal at least 2 cases to track calibration change from your first case to your latest.',
+      practiceFocus: 'No fault categories measured yet.'
+    });
+  }
+
+  const firstCase = history[0];
+  const latestCase = history[history.length - 1];
+
+  let practiceFocus = 'No seeded fault categories measured yet because only clean cases have been revealed.';
+  if (tested.length === 1) {
+    practiceFocus = `${weakestCategory.name} is the only measured category so far at ${weakestCategory.catchPercent}%.`;
+  } else if (categoriesTied && tested.length > 1) {
+    practiceFocus = `All ${tested.length} measured fault categories are tied at ${weakestCategory.catchPercent}%.`;
+  } else if (strongestCategory && weakestCategory) {
+    practiceFocus = `Strongest category is ${strongestCategory.name} at ${strongestCategory.catchPercent}%. Practice ${weakestCategory.name} next at ${weakestCategory.catchPercent}%.`;
+  }
+
+  if (history.length === 1) {
+    return Object.freeze({
+      ready: false,
+      completedCount: 1,
+      cleanCasesCount,
+      history: Object.freeze(history),
+      firstCase,
+      latestCase,
+      overallDelta: null,
+      catchRateDelta: null,
+      calibrationDelta: null,
+      direction: 'baseline',
+      strongestCategory,
+      weakestCategory,
+      categoriesTied,
+      summary: `Baseline set on ${firstCase.title} at ${firstCase.overall}%. Complete and reveal 1 more case to measure trajectory.`,
+      practiceFocus
+    });
+  }
+
+  const overallDelta = round1(latestCase.overall - firstCase.overall);
+  const catchRateDelta = faultyHistory.length >= 2
+    ? round1(faultyHistory[faultyHistory.length - 1].recall - faultyHistory[0].recall)
+    : null;
+  const calibrationDelta = calibratedHistory.length >= 2
+    ? round1(calibratedHistory[calibratedHistory.length - 1].calibrationScore - calibratedHistory[0].calibrationScore)
+    : null;
+  const direction = overallDelta > 0 ? 'improved' : overallDelta < 0 ? 'declined' : 'steady';
+
+  const parts = [
+    `Across ${history.length} revealed cases, calibration moved from ${firstCase.overall}% (${firstCase.title}) to ${latestCase.overall}% (${latestCase.title}), a change of ${formatDeltaPoints(overallDelta)}.`
+  ];
+  if (catchRateDelta !== null) {
+    parts.push(`Fault catch rate moved from ${faultyHistory[0].recall}% to ${faultyHistory[faultyHistory.length - 1].recall}% (${formatDeltaPoints(catchRateDelta)}).`);
+  } else if (cleanCasesCount > 0) {
+    parts.push(`Catch-rate delta needs at least 2 revealed cases with seeded faults (${countLabel(cleanCasesCount, 'clean case', 'clean cases')} scored on restraint).`);
+  }
+
+  return Object.freeze({
+    ready: true,
+    completedCount: history.length,
+    cleanCasesCount,
+    history: Object.freeze(history),
+    firstCase,
+    latestCase,
+    overallDelta,
+    catchRateDelta,
+    calibrationDelta,
+    direction,
+    strongestCategory,
+    weakestCategory,
+    categoriesTied,
+    summary: parts.join(' '),
+    practiceFocus
+  });
+}

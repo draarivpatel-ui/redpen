@@ -89,7 +89,27 @@ test('normalizeProgressRecord preserves valid theme, active case, completion, an
   assert.equal(progress.activeCaseId, 'physics-projectile-audit');
   assert.equal(progress.completedCases['physics-projectile-audit'], '2026-01-02T00:00:00.000Z');
   assert.equal(progress.completedCases.bad, undefined);
+  assert.deepEqual(progress.completionOrder, ['physics-projectile-audit']);
   assert.equal(progress.demoRuns, 2);
+});
+
+test('normalizeProgressRecord maintains ordered completion history and backfills legacy records chronologically', () => {
+  const ordered = normalizeProgressRecord({
+    completedCases: {
+      'physics-projectile-audit': '2026-01-02T00:00:00Z',
+      'algebra-quadratic-audit': '2026-01-02T00:00:00Z'
+    },
+    completionOrder: ['physics-projectile-audit', 'missing-case', 'physics-projectile-audit', 'algebra-quadratic-audit']
+  }, REDPEN_CASES);
+  assert.deepEqual(ordered.completionOrder, ['physics-projectile-audit', 'algebra-quadratic-audit']);
+
+  const legacy = normalizeProgressRecord({
+    completedCases: {
+      'physics-projectile-audit': '2026-01-04T00:00:00Z',
+      'algebra-quadratic-audit': '2026-01-02T00:00:00Z'
+    }
+  }, REDPEN_CASES);
+  assert.deepEqual(legacy.completionOrder, ['algebra-quadratic-audit', 'physics-projectile-audit']);
 });
 
 test('parseProgressRecord returns an empty record for corrupted JSON', () => {

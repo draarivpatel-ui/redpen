@@ -1,6 +1,6 @@
 import { REDPEN_CASES, getCaseById, seededFaultSummary } from './cases.js';
 import { ERROR_TYPES, errorTypeById } from './taxonomy.js';
-import { evaluateCaseAttempt, evaluatePortfolio, nextPracticeRecommendation, annotationOutcome, caughtFaultLabel, clampConfidence, finishNeedsConfirmation, latestLockedAnnotation, blindSpotCaughtLabel, unfinishedCatchLabel, unfinishedMarksLabel, countLabel } from './scoring.js';
+import { evaluateCaseAttempt, evaluatePortfolio, nextPracticeRecommendation, annotationOutcome, caughtFaultLabel, clampConfidence, finishNeedsConfirmation, latestLockedAnnotation, blindSpotCaughtLabel, unfinishedCatchLabel, unfinishedMarksLabel, countLabel, computeMasteryTrajectory, formatDeltaPoints } from './scoring.js';
 import { rubricTermsLabel } from './correction.js';
 import { radarPolygonPoints, radarRingPoints, radarAxisLines, radarPoint, blindSpotSummary } from './radar.js';
 import { loadProgressFromStorage, saveProgressToStorage, REDPEN_STORAGE_KEY } from './storage.js';
@@ -100,6 +100,11 @@ function activeCompletedCases() {
   return state.viewMode === 'student' ? state.progress.completedCases : state.demo.revealedCases;
 }
 
+function activeCompletionOrder() {
+  if (state.viewMode === 'student') return state.progress.completionOrder || [];
+  return Object.keys(state.demo.revealedCases).filter((caseId) => state.demo.revealedCases[caseId]);
+}
+
 function activeCase() {
   return getCaseById(state.activeCaseId) || CASES[0];
 }
@@ -143,11 +148,11 @@ function makeButton(className, text, onClick, attributes = {}) {
 function initialize() {
   for (const id of [
     'theme-toggle', 'demo-button', 'export-json', 'export-csv', 'export-markdown', 'reset-progress',
-    'case-list', 'storage-state', 'case-title', 'case-meta', 'case-prompt', 'case-code', 'source-packet', 'fault-distribution',
+    'case-list', 'case-list-cue', 'storage-state', 'case-title', 'case-meta', 'case-prompt', 'case-code', 'source-packet', 'fault-distribution',
     'segments', 'finish-case', 'finish-confirm', 'finish-confirm-accept', 'finish-confirm-cancel',
     'grader-content', 'feedback-panel', 'demo-banner', 'demo-note', 'return-student',
     'score-overall', 'score-precision', 'score-recall', 'score-type', 'score-terms', 'score-calibration',
-    'score-false-alarm', 'radar-chart', 'radar-summary', 'type-table-body', 'type-table-note', 'case-results', 'recommendation',
+    'score-false-alarm', 'radar-chart', 'radar-summary', 'type-table-body', 'type-table-note', 'trajectory-content', 'case-results', 'recommendation',
     'evidence-mode', 'live-region', 'sw-state'
   ]) {
     dom[id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())] = byId(id);
@@ -227,6 +232,12 @@ function renderCaseList() {
   const scrollLeft = dom.caseList.scrollLeft;
   clearChildren(dom.caseList);
   const annotations = activeAnnotations();
+  if (dom.caseListCue) {
+    const completedCount = Object.keys(activeCompletedCases()).filter((caseId) => activeCompletedCases()[caseId]).length;
+    dom.caseListCue.textContent = completedCount > 0
+      ? `${CASES.length} cases · ${completedCount} done · swipe`
+      : `${CASES.length} cases · swipe`;
+  }
   for (const caseData of CASES) {
     const count = annotations.filter((annotation) => annotation.caseId === caseData.id).length;
     const finished = state.viewMode === 'student' && Boolean(state.progress.completedCases[caseData.id]);
@@ -362,7 +373,11 @@ function renderSegments(caseData) {
     const card = document.createElement('div');
     card.setAttribute('role', 'listitem');
     const status = segmentStatus(caseData, segment);
-    card.className = `segment-card segment-${status}${segment.id === state.selectedSegmentId ? ' selected' : ''}`;
+    const isEntryCue = index === 0
+      && latestEvaluation.markedCount === 0
+      && !state.selectedSegmentId
+      && !caseIsRevealed(caseData.id);
+    card.className = `segment-card segment-${status}${segment.id === state.selectedSegmentId ? ' selected' : ''}${isEntryCue ? ' segment-entry-cue' : ''}`;
     card.dataset.segmentId = segment.id;
 
     const head = document.createElement('div');
@@ -456,7 +471,16 @@ function renderGraderPanel() {
   if (!segment) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
-    empty.innerHTML = `<strong>No step selected</strong><p>Select a line in the answer. Your red pen always attaches to exact evidence, never to a vague impression.</p><p>Keyboard support includes Tab, Enter, arrow movement through steps, Alt plus 1 to ${ERROR_TYPES.length} for error type, and Control plus Enter to submit.</p>`;
+    empty.innerHTML = `<svg class="redpen-stroke-rule" viewBox="0 0 180 12" aria-hidden="true" focusable="false"><path d="M2 8 Q 48 3, 94 7 T 178 5"></path></svg><strong>No step selected</strong><p>Select a line in the answer. Your red pen always attaches to exact evidence, never to a vague impression.</p><p>Keyboard support includes Tab, Enter, arrow movement through steps, Alt plus 1 to ${ERROR_TYPES.length} for error type, and Control plus Enter to submit.</p>`;
+    if (state.viewMode === 'student' && !caseIsRevealed(caseData.id) && caseData.segments.length) {
+      const firstStep = caseData.segments[0];
+      const startButton = makeButton(
+        'button secondary-action empty-state-action',
+        `Inspect ${firstStep.label}`,
+        () => selectSegment(firstStep.id)
+      );
+      empty.appendChild(startButton);
+    }
     dom.graderContent.appendChild(empty);
     renderFeedback();
     return;
@@ -790,6 +814,8 @@ function finishActiveCase() {
   } else {
     state.caseRevealed[caseData.id] = true;
     state.progress.completedCases[caseData.id] = new Date().toISOString();
+    if (!Array.isArray(state.progress.completionOrder)) state.progress.completionOrder = [];
+    if (!state.progress.completionOrder.includes(caseData.id)) state.progress.completionOrder.push(caseData.id);
     persistProgress();
   }
   const evaluation = evaluateCaseAttempt(caseData, activeAnnotations());
@@ -819,6 +845,7 @@ function renderDashboard() {
   setText(dom.scoreFalseAlarm, rateLabel(portfolio.falseAlarmRate === null ? null : Math.round((100 - portfolio.falseAlarmRate) * 10) / 10));
   renderRadar(portfolio.blindSpots, portfolio.unfinished);
   renderTypeTable(portfolio);
+  renderTrajectory();
   renderCaseResults(portfolio);
   renderRecommendation();
   if (!state.demo.active && state.viewMode === 'student') updateStorageState();
@@ -889,6 +916,62 @@ function renderTypeTable(portfolio) {
   const waiting = portfolio.unfinishedCases > 0;
   dom.typeTableNote.hidden = !waiting;
   if (waiting) dom.typeTableNote.textContent = unfinishedMarksLabel(portfolio.unfinished);
+}
+
+function renderTrajectory() {
+  if (!dom.trajectoryContent) return;
+  clearChildren(dom.trajectoryContent);
+  const trajectory = computeMasteryTrajectory(CASES, activeAnnotations(), activeCompletedCases(), activeCompletionOrder());
+  const summary = document.createElement('p');
+  summary.className = 'trajectory-summary';
+  summary.textContent = trajectory.summary;
+  dom.trajectoryContent.appendChild(summary);
+  if (!trajectory.ready) return;
+
+  const deltaClass = (value) => {
+    if (value === null) return 'trajectory-delta';
+    if (value > 0) return 'trajectory-delta trajectory-delta-positive';
+    if (value < 0) return 'trajectory-delta trajectory-delta-negative';
+    return 'trajectory-delta';
+  };
+  const deltas = document.createElement('div');
+  deltas.className = 'trajectory-deltas';
+  const cards = [
+    ['Calibration change', formatDeltaPoints(trajectory.overallDelta), deltaClass(trajectory.overallDelta)],
+    ['Catch-rate change', formatDeltaPoints(trajectory.catchRateDelta), deltaClass(trajectory.catchRateDelta)],
+    ['Confidence calibration change', formatDeltaPoints(trajectory.calibrationDelta), deltaClass(trajectory.calibrationDelta)]
+  ];
+  for (const [label, value, className] of cards) {
+    const item = document.createElement('article');
+    item.className = className;
+    const caption = document.createElement('span');
+    caption.textContent = label;
+    const figure = document.createElement('strong');
+    figure.textContent = value;
+    item.append(caption, figure);
+    deltas.appendChild(item);
+  }
+  dom.trajectoryContent.appendChild(deltas);
+
+  const trail = document.createElement('ol');
+  trail.className = 'trajectory-trail';
+  trail.setAttribute('aria-label', 'Completed cases in order');
+  for (const entry of trajectory.history) {
+    const step = document.createElement('li');
+    step.className = 'trajectory-step';
+    const name = document.createElement('span');
+    name.textContent = `${entry.order}. ${entry.title}${entry.isCleanCase ? ' (clean)' : ''}`;
+    const score = document.createElement('b');
+    score.textContent = `${entry.overall}%`;
+    step.append(name, score);
+    trail.appendChild(step);
+  }
+  dom.trajectoryContent.appendChild(trail);
+
+  const focus = document.createElement('p');
+  focus.className = 'trajectory-focus';
+  focus.textContent = trajectory.practiceFocus;
+  dom.trajectoryContent.appendChild(focus);
 }
 
 function renderCaseResults(portfolio) {
@@ -1007,6 +1090,7 @@ function resetStudentProgress() {
   if (!ok) return;
   state.progress.annotations = [];
   state.progress.completedCases = {};
+  state.progress.completionOrder = [];
   state.caseRevealed = {};
   state.selectedSegmentId = null;
   state.selectedType = null;

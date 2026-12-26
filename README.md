@@ -18,15 +18,15 @@ Redpen trains the missing skill directly. The student decides which steps deserv
 
 ## What is inside
 
-- Ten short practice cases across algebra, physics, chemistry, calculus, statistics, probability, writing, computer science, and geometry
-- Twenty nine seeded faults across six error types, with a fault count that varies by case and can be zero, so students also practice confirming correct work
+- Ten short practice cases (68 inspectable steps) across algebra, physics, chemistry, calculus, statistics, probability, writing, computer science, and geometry
+- Twenty seven seeded faults across six error types, with a fault count that varies by case and can be zero, so students also practice confirming correct work
 - A second accepted error type on steps where a careful grader could defend either label
 - Exact-step red pen annotations with confidence ratings and written corrections
 - First-attempt integrity locks after feedback, with revealed cases closed to new scored marks
 - The seeded fault count and error type mix for a case, shown only after that case is revealed
 - Error types for sign or algebra mistakes, unit mismatches, logical leaps, citation hallucinations, boundary errors, and conceptual confusion
 - A Key Concept Checklist that lists which rubric terms appear in a repair, unscored, beside the reference repair
-- Error-Catch Calibration scoring from detection F1, error type accuracy, and confidence calibration, pooled across revealed cases, plus per-case result summaries
+- Error-Catch Calibration scoring from detection F1, error type accuracy, and confidence calibration, pooled across revealed cases, plus per-case result summaries and a longitudinal progress trajectory across completed cases
 - A blind-spot radar chart plus an accessible evidence table
 - A guided one-click judge demo that uses the real scoring engine
 - JSON, CSV, and Markdown reports generated locally
@@ -63,7 +63,7 @@ npm run check
 npm run verify:browser
 ```
 
-`npm test` runs the deterministic Node test suite of 178 tests. `npm run check` verifies that the file-protocol fallback is current, checks JavaScript syntax, validates local asset references, checks the service-worker inventory, cache-version consistency, and bounded origin wait, inspects manifest and icon structure, scans for external runtime URLs, and enforces the no em dash or en dash writing rule for authored files. `npm run verify:browser` runs the self-contained headless Chrome verification across desktop HTTP, laptop HTTP, tablet HTTP, small-tablet HTTP, mobile HTTP, and direct file opening, including interaction, hidden fault totals before a reveal and after a first mark in the table, the rates, and the exports, a Finish control that does nothing once a case is revealed, feedback restored after a reload, first-attempt locking, a completely clean case, preserved code indentation, a second accepted error type, confirmation before an unmarked case is finished, zero-mark completion evidence, export, theme, guided demo, keyboard movement and layout-independent shortcuts, accessibility structure, rendered contrast, overflow, console-error, offline replay, and loading from the cache against a stalling or unavailable origin.
+`npm test` runs the deterministic Node test suite of 185 tests. `npm run check` verifies that the file-protocol fallback is current, checks JavaScript syntax, validates local asset references, checks the service-worker inventory, cache-version consistency, and bounded origin wait, inspects manifest and icon structure, scans for external runtime URLs, and enforces the no em dash or en dash writing rule for authored files. `npm run verify:browser` runs the self-contained headless Chrome verification across desktop HTTP, laptop HTTP, tablet HTTP, small-tablet HTTP, mobile HTTP, and direct file opening, including interaction, hidden fault totals before a reveal and after a first mark in the table, the rates, and the exports, a Finish control that does nothing once a case is revealed, feedback restored after a reload, first-attempt locking, a completely clean case, preserved code indentation, a second accepted error type, confirmation before an unmarked case is finished, zero-mark completion evidence, export, theme, guided demo, keyboard movement and layout-independent shortcuts, accessibility structure, rendered contrast, overflow, console-error, offline replay, and loading from the cache against a stalling or unavailable origin.
 
 ## How the score works
 

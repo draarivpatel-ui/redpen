@@ -34,6 +34,7 @@
   color-scheme: light;
   --paper: #f2eadc;
   --paper-deep: #e5d8c2;
+  --paper-wash: #f5edde;
   --surface: #fffaf0;
   --surface-strong: #fffdf8;
   --surface-muted: #f5edde;
@@ -70,6 +71,7 @@
   color-scheme: dark;
   --paper: #151817;
   --paper-deep: #0e100f;
+  --paper-wash: #1b1f1d;
   --surface: #202422;
   --surface-strong: #282d2a;
   --surface-muted: #1b1f1d;
@@ -397,6 +399,25 @@ h3 {
   margin-bottom: 1rem;
 }
 
+.case-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.case-list-cue {
+  display: none;
+  color: var(--ink-soft);
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+.case-list-wrap {
+  position: relative;
+}
+
 .case-list {
   display: grid;
   gap: 0.65rem;
@@ -677,6 +698,46 @@ h3 {
   background: color-mix(in srgb, var(--surface-muted) 68%, transparent);
 }
 
+@keyframes redpen-mark-sweep {
+  from {
+    background-size: 0% 0.52em;
+  }
+  to {
+    background-size: 100% 0.52em;
+  }
+}
+
+@keyframes redpen-entry-sweep {
+  from {
+    background-size: 0% 0.16em;
+  }
+  to {
+    background-size: 100% 0.16em;
+  }
+}
+
+@keyframes redpen-nib-draw {
+  from {
+    stroke-dashoffset: 180;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.segment-card.segment-entry-cue {
+  background: color-mix(in srgb, var(--pen-wash) 34%, transparent);
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--pen) 78%, transparent);
+}
+
+.segment-card.segment-entry-cue .segment-text {
+  background-image: linear-gradient(to right, color-mix(in srgb, var(--pen) 72%, transparent), color-mix(in srgb, var(--pen) 42%, transparent));
+  background-repeat: no-repeat;
+  background-position: 0 96%;
+  background-size: 100% 0.16em;
+  animation: redpen-entry-sweep 680ms cubic-bezier(0.22, 1, 0.36, 1) 180ms both;
+}
+
 .segment-card.selected {
   background: color-mix(in srgb, var(--pen-wash) 55%, transparent);
   box-shadow: inset 3px 0 0 var(--pen);
@@ -687,6 +748,7 @@ h3 {
   background-repeat: no-repeat;
   background-position: 0 92%;
   background-size: 100% 0.52em;
+  animation: redpen-mark-sweep 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .segment-card.segment-correct {
@@ -849,6 +911,29 @@ h3 {
   color: var(--ink);
   font-family: var(--serif);
   font-size: 1.1rem;
+}
+
+.redpen-stroke-rule {
+  display: block;
+  width: 100%;
+  max-width: 11rem;
+  height: 12px;
+  margin: 0 0 0.55rem;
+  overflow: visible;
+}
+
+.redpen-stroke-rule path {
+  fill: none;
+  stroke: var(--pen);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-dasharray: 180;
+  stroke-dashoffset: 0;
+  animation: redpen-nib-draw 720ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+}
+
+.empty-state-action {
+  margin-top: 0.35rem;
 }
 
 .empty-state.compact {
@@ -1221,12 +1306,104 @@ textarea:focus {
 
 .radar-panel,
 .type-panel,
+.trajectory-panel,
 .lower-grid > section {
   min-width: 0;
   border: 1px solid var(--rule);
   border-radius: var(--radius-medium);
   padding: 0.9rem;
   background: var(--surface-muted);
+}
+
+.trajectory-panel {
+  margin-bottom: 1rem;
+}
+
+.trajectory-content {
+  display: grid;
+  gap: 0.72rem;
+}
+
+.trajectory-summary,
+.trajectory-focus {
+  margin-bottom: 0;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.trajectory-focus {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.trajectory-deltas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.6rem;
+}
+
+.trajectory-delta {
+  display: grid;
+  gap: 0.22rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-small);
+  padding: 0.62rem 0.72rem;
+  background: var(--surface);
+}
+
+.trajectory-delta span {
+  color: var(--ink-soft);
+  font-size: 0.76rem;
+}
+
+.trajectory-delta strong {
+  font-family: var(--mono);
+  font-size: 1.04rem;
+  color: var(--ink);
+}
+
+.trajectory-delta-positive {
+  border-color: color-mix(in srgb, var(--confirm) 65%, var(--rule));
+  background: var(--confirm-wash);
+}
+
+.trajectory-delta-positive strong {
+  color: var(--confirm-text);
+}
+
+.trajectory-delta-negative {
+  border-color: color-mix(in srgb, var(--pen) 65%, var(--rule));
+  background: var(--pen-wash);
+}
+
+.trajectory-delta-negative strong {
+  color: var(--pen-text);
+}
+
+.trajectory-trail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trajectory-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  padding: 0.24rem 0.62rem;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.78rem;
+}
+
+.trajectory-step b {
+  font-family: var(--mono);
+  font-size: 0.76rem;
 }
 
 .radar-chart {
@@ -1447,9 +1624,26 @@ tbody th {
     padding-right: 0;
   }
 
+  .case-list-cue {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .case-list-wrap::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0.35rem;
+    width: 2.4rem;
+    pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--surface));
+  }
+
   .case-list {
     display: flex;
     overflow-x: auto;
+    padding-right: 1.8rem;
     padding-bottom: 0.35rem;
     scroll-snap-type: x proximity;
   }
@@ -1677,6 +1871,7 @@ tbody th {
   *::after {
     transition-duration: 0.001ms !important;
     animation-duration: 0.001ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
   }
 }
