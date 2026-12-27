@@ -11,7 +11,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="./assets/brand.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=2026-12-28-11">
+  <link rel="stylesheet" href="./styles.css?v=2026-12-28-12">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to grading workspace</a>
@@ -307,15 +307,62 @@
         <p>The step to reteach is the one the most students judged wrongly, by missing an error or by flagging correct work. Wrong error types break a tie, then the earlier step.</p>
       </details>
       <div class="form-actions">
+        <button class="button secondary-action" type="button" id="class-print">Print sheet</button>
         <button class="button secondary-action" type="button" id="class-csv">Export class CSV</button>
         <button class="button secondary-action" type="button" id="class-markdown">Export class Markdown</button>
       </div>
     </div>
   </dialog>
 
+  <dialog class="teacher-dialog shortcuts-dialog" id="shortcuts-dialog" aria-labelledby="shortcuts-heading">
+    <div class="dialog-head">
+      <h2 id="shortcuts-heading">Keyboard shortcuts</h2>
+      <button class="button ghost-action shortcuts-close" type="button" data-close-panel>Close</button>
+    </div>
+    <dl class="shortcuts-list">
+      <div class="shortcut-row">
+        <dt><kbd>J</kbd></dt>
+        <dd>Next solution step</dd>
+      </div>
+      <div class="shortcut-row">
+        <dt><kbd>K</kbd></dt>
+        <dd>Previous solution step</dd>
+      </div>
+      <div class="shortcut-row">
+        <dt><kbd>1</kbd> to <kbd>6</kbd></dt>
+        <dd>Pick an error type while grading a step</dd>
+      </div>
+      <div class="shortcut-row">
+        <dt><kbd>Alt</kbd> + <kbd>1</kbd> to <kbd>6</kbd></dt>
+        <dd>Pick an error type from anywhere</dd>
+      </div>
+      <div class="shortcut-row">
+        <dt><kbd>Arrow keys</kbd></dt>
+        <dd>Move between steps when a step has focus</dd>
+      </div>
+      <div class="shortcut-row">
+        <dt><kbd>Enter</kbd></dt>
+        <dd>Select the focused step</dd>
+      </div>
+      <div class="shortcut-row">
+        <dt><kbd>Ctrl</kbd> + <kbd>Enter</kbd></dt>
+        <dd>Submit the correction from the text area</dd>
+      </div>
+      <div class="shortcut-row">
+        <dt><kbd>Escape</kbd></dt>
+        <dd>Close this panel or clear the current selection</dd>
+      </div>
+      <div class="shortcut-row">
+        <dt><kbd>?</kbd></dt>
+        <dd>Show or hide this list</dd>
+      </div>
+    </dl>
+    <p class="author-note">Shortcuts pause while you type in a text field, and while a dialog is open.</p>
+  </dialog>
+
   <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
   <noscript><p class="noscript-warning">Redpen needs JavaScript because the grading, scoring, offline evidence, and export logic run locally in the browser.</p></noscript>
 
-  <script src="./src/boot.js?v=2026-12-28-11"></script>
+  <script src="./src/boot.js?v=2026-12-28-12"></script>
 </body>
 </html>

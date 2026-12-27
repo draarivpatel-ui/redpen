@@ -2041,6 +2041,57 @@ html:has(dialog[open]) {
   font-size: 1.6rem;
 }
 
+.shortcuts-dialog {
+  width: min(36rem, calc(100vw - 2rem));
+}
+
+.shortcuts-close {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.shortcuts-list {
+  margin: 0;
+  padding: 0;
+}
+
+.shortcut-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, auto) 1fr;
+  gap: 0.4rem 1rem;
+  align-items: baseline;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.shortcut-row:last-child {
+  border-bottom: 0;
+}
+
+.shortcut-row dt {
+  margin: 0;
+  text-align: right;
+}
+
+.shortcut-row dd {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  border: 1px solid var(--rule-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0.1em 0.4em;
+  background: var(--surface-strong);
+  font-family: var(--mono);
+  font-size: 0.85em;
+  text-align: center;
+  color: var(--ink);
+}
+
 .teacher-dialog :is(button, input, select, textarea, summary) {
   min-height: 2.75rem;
   scroll-margin: 5.5rem 1rem;
@@ -2963,6 +3014,107 @@ html:has(dialog[open]) {
   .finish-confirm, .demo-banner, .score-method:not([open]),
   #finish-case, #print-worksheet, .recommendation button, .case-workspace::before {
     display: none !important;
+  }
+
+  /* When printing from the Class Insight desk, only the class report prints. */
+  body[data-print-desk="class"] .app-layout,
+  body[data-print-desk="class"] .app-header,
+  body[data-print-desk="class"] .app-footer,
+  body[data-print-desk="class"] .skip-link {
+    display: none !important;
+  }
+
+  body[data-print-desk="class"] .teacher-dialog#class-dialog {
+    display: block !important;
+    position: static;
+    width: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    overflow: visible;
+    background: white;
+    color: black;
+  }
+
+  body[data-print-desk="class"] .teacher-dialog#class-dialog::backdrop {
+    display: none;
+  }
+
+  body[data-print-desk="class"] #class-dialog .dialog-head,
+  body[data-print-desk="class"] #class-dialog .class-sources,
+  body[data-print-desk="class"] #class-dialog .author-note,
+  body[data-print-desk="class"] #class-dialog .panel-status,
+  body[data-print-desk="class"] #class-dialog .class-problems,
+  body[data-print-desk="class"] #class-dialog .form-actions,
+  body[data-print-desk="class"] #class-dialog .score-method:not([open]),
+  body[data-print-desk="class"] #class-dialog .class-case-field {
+    display: none !important;
+  }
+
+  body[data-print-desk="class"] #class-dialog #class-results {
+    display: block !important;
+  }
+
+  body[data-print-desk="class"] #class-dialog .class-badge {
+    display: block !important;
+    border: 2px solid black;
+    padding: 0.3rem 0.6rem;
+    margin: 0 0 0.8rem;
+    font-weight: 700;
+    font-size: 0.95rem;
+  }
+
+  body[data-print-desk="class"] #class-dialog .class-reteach {
+    break-inside: avoid;
+    margin-bottom: 0.8rem;
+  }
+
+  body[data-print-desk="class"] #class-dialog .class-figures {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0.4rem;
+    margin: 0 0 0.8rem;
+  }
+
+  body[data-print-desk="class"] #class-dialog .class-figures > div {
+    border: 1px solid #999;
+    padding: 0.3rem;
+    text-align: center;
+  }
+
+  body[data-print-desk="class"] #class-dialog .class-figures dt {
+    font-size: 0.75rem;
+    font-weight: 400;
+  }
+
+  body[data-print-desk="class"] #class-dialog .class-figures dd {
+    margin: 0;
+    font-size: 1.1rem;
+    font-weight: 700;
+  }
+
+  body[data-print-desk="class"] #class-dialog .class-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+  }
+
+  body[data-print-desk="class"] #class-dialog .class-table th,
+  body[data-print-desk="class"] #class-dialog .class-table td {
+    border: 1px solid #999;
+    padding: 0.25rem 0.4rem;
+    text-align: left;
+  }
+
+  body[data-print-desk="class"] #class-dialog .reteach-row {
+    background: #eee;
+  }
+
+  body[data-print-desk="class"] #class-dialog .rate-bar {
+    display: none;
   }
 
   /* A blank worksheet prints as clean ruled lines. When no evidence exists, the

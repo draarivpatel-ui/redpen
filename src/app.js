@@ -254,7 +254,8 @@ function initialize() {
     'grader-content', 'feedback-panel', 'demo-banner', 'demo-note', 'catch-first-error', 'return-student',
     'score-overall', 'score-precision', 'score-recall', 'score-type', 'score-terms', 'score-calibration',
     'score-false-alarm', 'radar-chart', 'radar-summary', 'type-table-body', 'type-table-note', 'trajectory-content', 'case-results', 'recommendation',
-    'evidence-mode', 'live-region', 'sw-state', 'calibration-heading', 'calibration-feedback'
+    'evidence-mode', 'live-region', 'sw-state', 'calibration-heading', 'calibration-feedback',
+    'shortcuts-dialog'
   ]) {
     dom[id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())] = byId(id);
   }
@@ -301,6 +302,7 @@ function bindPrintHandlers() {
   window.addEventListener('afterprint', () => {
     for (const details of forcedOpen) details.open = false;
     forcedOpen = [];
+    delete document.body.dataset.printDesk;
   });
 }
 
@@ -431,7 +433,10 @@ function bindStaticControls() {
     });
   }
   if (dom.printWorksheet) {
-    dom.printWorksheet.addEventListener('click', () => window.print());
+    dom.printWorksheet.addEventListener('click', () => {
+      document.body.dataset.printDesk = 'student';
+      window.print();
+    });
   }
   dom.finishCase.addEventListener('click', requestFinishCase);
   dom.finishConfirmCancel.addEventListener('click', () => dismissFinishPrompt(true));
@@ -446,6 +451,11 @@ function bindStaticControls() {
   });
   dom.segments.addEventListener('keydown', handleSegmentKeys);
   dom.backToStep.addEventListener('click', () => focusStep(state.selectedSegmentId));
+  if (dom.shortcutsDialog) {
+    for (const button of dom.shortcutsDialog.querySelectorAll('[data-close-panel]')) {
+      button.addEventListener('click', () => dom.shortcutsDialog.close());
+    }
+  }
   for (const link of document.querySelectorAll('.skip-link')) {
     link.addEventListener('click', (event) => {
       const target = document.querySelector(link.getAttribute('href'));
@@ -1605,22 +1615,101 @@ function registerServiceWorker() {
   });
 }
 
-document.addEventListener('keydown', (event) => {
-  if (!event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
-  const editable = event.target && event.target.closest
-    ? event.target.closest('textarea, select, input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], [contenteditable="true"]')
-    : null;
-  if (editable) return;
-  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code || '');
-  if (!digit) return;
-  const index = Number(digit[1]) - 1;
-  if (index >= ERROR_TYPES.length) return;
+function isEditableTarget(target) {
+  if (!target || !target.closest) return false;
+  return Boolean(target.closest('textarea, select, input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], [contenteditable="true"]'));
+}
+
+function anyDialogOpen() {
+  return Boolean(document.querySelector('dialog[open]'));
+}
+
+function selectErrorTypeByIndex(index) {
+  if (index < 0 || index >= ERROR_TYPES.length) return false;
   const input = dom.graderContent.querySelectorAll('input[name="error-type"]')[index];
-  if (input) {
+  if (!input) return false;
+  input.checked = true;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  input.focus();
+  return true;
+}
+
+function stepSegment(direction) {
+  const caseData = activeCase();
+  if (!caseData.segments.length) return;
+  let currentIndex = -1;
+  if (state.selectedSegmentId) {
+    currentIndex = caseData.segments.findIndex((segment) => segment.id === state.selectedSegmentId);
+  }
+  let nextIndex;
+  if (currentIndex === -1) {
+    nextIndex = direction > 0 ? 0 : caseData.segments.length - 1;
+  } else {
+    nextIndex = Math.max(0, Math.min(caseData.segments.length - 1, currentIndex + direction));
+  }
+  if (nextIndex === currentIndex) return;
+  const nextSegment = caseData.segments[nextIndex];
+  if (nextSegment) selectSegment(nextSegment.id);
+}
+
+function toggleShortcutsDialog() {
+  const dialog = dom.shortcutsDialog;
+  if (!dialog) return;
+  if (dialog.open) {
+    dialog.close();
+  } else {
+    dialog.showModal();
+  }
+}
+
+document.addEventListener('keydown', (event) => {
+  const shortcutsDialog = dom.shortcutsDialog;
+  const shortcutsOpen = Boolean(shortcutsDialog && shortcutsDialog.open);
+
+  // The ? key toggles the shortcuts panel. It works to close the panel even while the panel is
+  // open, but never fires while the user is typing in a field or while a different dialog owns
+  // the screen.
+  if (event.key === '?' && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    if (isEditableTarget(event.target)) return;
+    if (anyDialogOpen() && !shortcutsOpen) return;
     event.preventDefault();
-    input.checked = true;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    input.focus();
+    toggleShortcutsDialog();
+    return;
+  }
+
+  // Once the shortcuts panel is open it owns the keyboard. Escape closes it natively.
+  if (shortcutsOpen) return;
+
+  // No global shortcut fires while a modal dialog is open or while the user is typing.
+  if (anyDialogOpen()) return;
+  if (isEditableTarget(event.target)) return;
+
+  // Alt + 1 through 6 picks an error type from anywhere on the page.
+  if (event.altKey && !event.ctrlKey && !event.metaKey) {
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code || '');
+    if (!digit) return;
+    if (selectErrorTypeByIndex(Number(digit[1]) - 1)) event.preventDefault();
+    return;
+  }
+
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+
+  // Plain 1 through 6 picks an error type while the grading form is open.
+  const digit = /^(?:Digit|Numpad)([1-6])$/.exec(event.code || '');
+  if (digit) {
+    if (selectErrorTypeByIndex(Number(digit[1]) - 1)) event.preventDefault();
+    return;
+  }
+
+  // J and K step to the next and previous solution segment.
+  if (event.key === 'j' || event.key === 'J') {
+    event.preventDefault();
+    stepSegment(1);
+    return;
+  }
+  if (event.key === 'k' || event.key === 'K') {
+    event.preventDefault();
+    stepSegment(-1);
   }
 });
 

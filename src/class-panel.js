@@ -143,6 +143,13 @@ export function createClassPanel(dialog, opener, host) {
   };
   find('class-csv').addEventListener('click', () => exportSummary('csv'));
   find('class-markdown').addEventListener('click', () => exportSummary('markdown'));
+  find('class-print').addEventListener('click', () => {
+    document.body.dataset.printDesk = 'class';
+    window.print();
+  });
+  window.addEventListener('afterprint', () => {
+    delete document.body.dataset.printDesk;
+  });
   badge.textContent = SYNTHETIC_CLASS_LABEL;
   bindPanel(dialog, opener, render);
 }

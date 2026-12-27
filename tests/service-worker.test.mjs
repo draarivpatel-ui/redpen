@@ -147,6 +147,15 @@ test('install stores every listed file in the cache named after the asset versio
   assert.equal(worker.entries().size, urls.length);
 });
 
+test('the cache name matches the 2026-12-28-12 asset version across sw.js, index.html, and boot.js', () => {
+  const expected = 'redpen-offline-2026-12-28-12';
+  assert.ok(SOURCE.includes(`'${expected}'`), `sw.js does not name the cache ${expected}`);
+  assert.ok(HTML.includes('styles.css?v=2026-12-28-12'), 'index.html does not version styles.css as 2026-12-28-12');
+  assert.ok(HTML.includes('src/boot.js?v=2026-12-28-12'), 'index.html does not version boot.js as 2026-12-28-12');
+  const boot = readFileSync(new URL('../src/boot.js', import.meta.url), 'utf8');
+  assert.ok(boot.includes('src/app.js?v=2026-12-28-12'), 'boot.js does not version app.js as 2026-12-28-12');
+});
+
 test('install fails as a whole when one precached file cannot be fetched', async () => {
   const worker = startWorker({
     reply: (request) => (request.url.endsWith('/src/app.js') ? new OriginResponse(503, 'unavailable') : new OriginResponse(200, 'ok'))
