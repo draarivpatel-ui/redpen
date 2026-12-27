@@ -112,6 +112,7 @@ function deleteCustomCase(caseId) {
     state.activeCaseId = CASES[0].id;
     clearStepSelection();
   }
+  fillMobileCaseSwitcher();
   renderAll();
 }
 
@@ -328,6 +329,7 @@ function bindStorageSync() {
     state.finishPromptCaseId = null;
     applyTheme(state.progress.theme || preferredTheme(), Boolean(state.progress.theme));
     if (dom.studentCode) dom.studentCode.value = state.progress.studentCode || '';
+    fillMobileCaseSwitcher();
     renderAll();
     announce('Local evidence refreshed from another tab.');
   });
@@ -556,6 +558,7 @@ function selectCase(caseId) {
 // The case folder scrolls on its own, and custom cases sit at its end. Only the folder moves here.
 function showActiveCaseCard() {
   const card = dom.caseList.querySelector('[aria-current="true"]');
+  if (!card) return;
   const sidebar = dom.caseList.closest('.case-sidebar');
   const cardBox = card.getBoundingClientRect();
   const sidebarBox = sidebar.getBoundingClientRect();

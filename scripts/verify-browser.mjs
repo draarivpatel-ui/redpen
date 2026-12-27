@@ -1682,8 +1682,8 @@ async function verifyTeacherTools({ chrome, url, label, viewport, shots, peer })
     await run(`document.querySelector('.saved-case .danger-action').click()`);
     expect(await cards() === CASE_COUNT + 1, 'Delete skipped its confirmation');
     await run(`document.querySelector('.saved-case .danger-action').click()`);
-    const deleted = await run(`const progress = JSON.parse(localStorage.getItem('redpen.progress.v1')); return { cards: document.querySelectorAll('#case-list .case-card').length, marks: progress.annotations.length, done: Object.keys(progress.completedCases).length, title: document.querySelector('#case-title').textContent };`);
-    expect(deleted.cards === CASE_COUNT && deleted.marks === 0 && deleted.done === 0 && deleted.title === 'Quadratic answer audit', `delete left something behind ${JSON.stringify(deleted)}`);
+    const deleted = await run(`const progress = JSON.parse(localStorage.getItem('redpen.progress.v1')); return { cards: document.querySelectorAll('#case-list .case-card').length, options: document.querySelectorAll('#mobile-case-select option').length, marks: progress.annotations.length, done: Object.keys(progress.completedCases).length, title: document.querySelector('#case-title').textContent };`);
+    expect(deleted.cards === CASE_COUNT && deleted.options === CASE_COUNT && deleted.marks === 0 && deleted.done === 0 && deleted.title === 'Quadratic answer audit', `delete left something behind ${JSON.stringify(deleted)}`);
 
     const clean = { schema: 'redpen-case/v1', title: 'All correct', subject: 'Algebra', prompt: 'Check 2 + 2.', steps: ['Start with 2.', 'Add 2.', 'The sum is 4.'].map(text => ({ text, fault: null })) };
     await upload('#author-import', [['clean.json', JSON.stringify(clean)]]);
@@ -1711,6 +1711,8 @@ async function verifyTeacherTools({ chrome, url, label, viewport, shots, peer })
         await click('#open-author');
         await upload('#author-import', [['clean.json', JSON.stringify(clean)]]);
         await waitFor(other, `document.querySelectorAll('#case-list .case-card').length === ${CASE_COUNT + 2}`, `${label} second tab sync`);
+        // The other tab has the case open when it is deleted here.
+        await evaluate(other, `document.querySelector('#case-list li:last-child .case-card').click()`);
         await run(`document.querySelectorAll('.saved-case')[1].querySelector('.danger-action').click(); document.querySelectorAll('.saved-case')[1].querySelector('.danger-action').click();`);
         await waitFor(other, `document.querySelectorAll('#case-list .case-card').length === ${CASE_COUNT + 1}`, `${label} second tab delete sync`);
         expect(await evaluate(other, `document.querySelector('#mobile-case-select').options.length`) === CASE_COUNT + 1, 'the second tab switcher is stale');
