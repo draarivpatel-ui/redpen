@@ -115,7 +115,7 @@ The pilot above comes first. A future version could add teacher-authored case cr
 - Includes dark and light modes.
 - Includes keyboard navigation and reduced-motion support.
 - Includes a compact native case switcher on phone layouts and an Escape key that clears a grading selection.
-- Passes 229 tests and a static check covering the fallback, 24 JavaScript files and 15 runtime files.
+- Passes 238 tests and a static check covering the fallback, 25 JavaScript files and 15 runtime files.
 - Proves by regression test that keyword-stuffed wrong corrections never change the score.
 - Includes a fully correct case, so false alarms and restraint are measured too.
 - Passes 750 browser assertions across 8 headless Chrome configurations. All 13 screenshots are regenerated, including six matching HTTP and direct-file pairs on desktop and mobile.

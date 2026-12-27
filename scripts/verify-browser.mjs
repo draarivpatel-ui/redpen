@@ -481,7 +481,16 @@ async function checkContrast(cdp, expect, stage) {
     }
     await evaluate(cdp, 'window.__focusBeforeTab.focus({ preventScroll: true }); delete window.__focusBeforeTab');
   }
-  const original = await evaluate(cdp, 'document.documentElement.dataset.theme');
+  // Save the full theme button state so the direct dataset.theme manipulation below
+  // leaves no stale aria-label or textContent behind when the original theme is restored.
+  const original = await evaluate(cdp, `(() => {
+    const toggle = document.querySelector('#theme-toggle');
+    return {
+      theme: document.documentElement.dataset.theme,
+      label: toggle ? toggle.getAttribute('aria-label') : null,
+      text: toggle ? toggle.textContent : null
+    };
+  })()`);
   for (const theme of Object.keys(contrast)) {
     await evaluate(cdp, `document.documentElement.dataset.theme = '${theme}'`);
     const { issues, minima } = await evaluate(cdp, contrastProbeSource(probeFocus));
@@ -490,7 +499,14 @@ async function checkContrast(cdp, expect, stage) {
       if (value !== null) contrast[theme][kind] = Math.min(contrast[theme][kind] ?? Infinity, value);
     }
   }
-  await evaluate(cdp, `document.documentElement.dataset.theme = '${original}'`);
+  await evaluate(cdp, `(() => {
+    const saved = ${JSON.stringify(original)};
+    document.documentElement.dataset.theme = saved.theme;
+    const toggle = document.querySelector('#theme-toggle');
+    if (toggle && saved.label !== null) toggle.setAttribute('aria-label', saved.label);
+    if (toggle && saved.text !== null) toggle.textContent = saved.text;
+    return true;
+  })()`);
 }
 
 async function verifyWorksheets(cdp, expect) {
@@ -574,7 +590,7 @@ async function prepareTarget(chrome, url, viewport, errors, label) {
   });
   if (viewport.mobile) await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await cdp.send('Emulation.setEmulatedMedia', {
-    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }]
   });
   return cdp;
 }
@@ -983,7 +999,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
 
   // The reveal is what makes the seeded totals and the rates reportable.
   await checkContrast(cdp, expect, 'reveal');
-  await cdp.send('Emulation.setEmulatedMedia', { media: 'print' });
+  await cdp.send('Emulation.setEmulatedMedia', { media: 'print', features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }] });
   expect(await evaluate(cdp, `(() => {
     document.documentElement.dataset.theme = 'dark';
     const visible = selector => document.querySelector(selector).getClientRects().length > 0;
@@ -998,7 +1014,7 @@ async function verifyCoreFlow(cdp, label, options = {}) {
     const bytes = Buffer.from(pdf.data, 'base64');
     expect(bytes.subarray(0, 5).toString() === '%PDF-' && bytes.length > 20000, 'print produced an empty document');
   }
-  await cdp.send('Emulation.setEmulatedMedia', { media: 'screen', features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await cdp.send('Emulation.setEmulatedMedia', { media: 'screen', features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }] });
   const revealedRates = await keyDependentState();
   expect(revealedRates.recall === '33.3%', `recall after the reveal expected 33.3%, got ${revealedRates.recall}`);
   expect(revealedRates.falseAlarm === '75%', `false-alarm avoidance after the reveal expected 75%, got ${revealedRates.falseAlarm}`);
