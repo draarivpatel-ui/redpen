@@ -147,13 +147,13 @@ test('install stores every listed file in the cache named after the asset versio
   assert.equal(worker.entries().size, urls.length);
 });
 
-test('the cache name matches the 2026-12-28-14 asset version across sw.js, index.html, and boot.js', () => {
-  const expected = 'redpen-offline-2026-12-28-14';
+test('the cache name matches the 2026-12-28-15 asset version across sw.js, index.html, and boot.js', () => {
+  const expected = 'redpen-offline-2026-12-28-15';
   assert.ok(SOURCE.includes(`'${expected}'`), `sw.js does not name the cache ${expected}`);
-  assert.ok(HTML.includes('styles.css?v=2026-12-28-14'), 'index.html does not version styles.css as 2026-12-28-14');
-  assert.ok(HTML.includes('src/boot.js?v=2026-12-28-14'), 'index.html does not version boot.js as 2026-12-28-14');
+  assert.ok(HTML.includes('styles.css?v=2026-12-28-15'), 'index.html does not version styles.css as 2026-12-28-15');
+  assert.ok(HTML.includes('src/boot.js?v=2026-12-28-15'), 'index.html does not version boot.js as 2026-12-28-15');
   const boot = readFileSync(new URL('../src/boot.js', import.meta.url), 'utf8');
-  assert.ok(boot.includes('src/app.js?v=2026-12-28-14'), 'boot.js does not version app.js as 2026-12-28-14');
+  assert.ok(boot.includes('src/app.js?v=2026-12-28-15'), 'boot.js does not version app.js as 2026-12-28-15');
 });
 
 test('install fails as a whole when one precached file cannot be fetched', async () => {

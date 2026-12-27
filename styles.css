@@ -2544,6 +2544,12 @@ kbd {
   display: none !important;
 }
 
+/* When projector-blind is active the backdrop must be fully opaque so no answer-key
+   text on the underlying desk bleeds through on a classroom projector. */
+#class-dialog.projector-blind::backdrop {
+  background: #141920;
+}
+
 .class-figures {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

@@ -429,6 +429,15 @@ test('styles.css defines the projector-blind isolation rules', () => {
   assert.ok(/#class-dialog\.projector-blind \.class-figures/.test(CSS), 'blind mode must hide class figures');
   assert.ok(/\.reteach-card-stats\[hidden\]/.test(CSS), 'missing stats [hidden] rule');
   assert.ok(/\.reteach-card-source\[hidden\]/.test(CSS), 'missing source [hidden] rule');
+  // The backdrop must be fully opaque in blind mode so no answer-key text on the
+  // underlying desk bleeds through on a classroom projector.
+  const blindBackdrop = CSS.match(/#class-dialog\.projector-blind::backdrop\s*\{([^}]*)\}/);
+  assert.ok(blindBackdrop, 'missing #class-dialog.projector-blind::backdrop rule');
+  const blindBg = blindBackdrop[1].match(/background:\s*([^;]+);/);
+  assert.ok(blindBg, 'projector-blind::backdrop must set a background');
+  const bgValue = blindBg[1].trim();
+  assert.ok(!/rgba?\([^)]*,\s*0?\.\d+\s*\)/.test(bgValue), `projector-blind::backdrop background must be fully opaque, got: ${bgValue}`);
+  assert.ok(!/transparent/.test(bgValue), 'projector-blind::backdrop background must not be transparent');
 });
 
 test('index.html carries the reteach-card-source element', () => {
