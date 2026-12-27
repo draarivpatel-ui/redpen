@@ -10,7 +10,7 @@
     script.src = './src/file-fallback.js';
   } else {
     script.type = 'module';
-    script.src = './src/app.js?v=2026-12-28-12';
+    script.src = './src/app.js?v=2026-12-28-13';
   }
   document.body.appendChild(script);
 }());

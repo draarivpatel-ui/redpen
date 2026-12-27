@@ -1,5 +1,5 @@
 import { buildNode, bindPanel, keepMathTogether } from './panel-dom.js';
-import { CLASS_LIMITS, SYNTHETIC_CLASS_LABEL, buildClassCsv, buildClassMarkdown, classCases, classFileNames, gapLabel, mergeStudentReports, parseStudentReport, percentLabel, reteachHeadline, reteachReason, summarizeClass, syntheticClassReports } from './class-insight.js';
+import { CLASS_LIMITS, SYNTHETIC_CLASS_LABEL, buildClassCsv, buildClassMarkdown, buildDiscussionPromptMarkdown, buildReteachCardData, classCases, classFileNames, gapLabel, mergeStudentReports, parseStudentReport, percentLabel, reteachHeadline, reteachReason, summarizeClass, syntheticClassReports } from './class-insight.js';
 import { countLabel } from './scoring.js';
 
 // The Class insight dialog. Reports live in memory only, so closing the tab forgets the class.
@@ -15,6 +15,8 @@ export function createClassPanel(dialog, opener, host) {
   let reports = [];
   let synthetic = false;
   let summary = null;
+  let projectorBlind = false;
+  let copiedTimer = null;
 
   function setProblems(messages) {
     problems.replaceChildren(...messages.map((message) => buildNode('li', { text: message })));
@@ -50,6 +52,27 @@ export function createClassPanel(dialog, opener, host) {
     ]);
   }
 
+  function renderReteachCard(chosen) {
+    const card = find('reteach-card');
+    const data = summary ? buildReteachCardData(summary, chosen, { synthetic }) : null;
+    card.hidden = !data;
+    if (!data) return;
+    find('reteach-card-prompt').textContent = data.prompt;
+    find('reteach-card-step').textContent = keepMathTogether(data.stepText);
+    find('reteach-card-stats').replaceChildren(
+      figure(data.rateLabel, data.rateValue),
+      figure('Mean confidence', data.meanConfidence),
+      figure('Overconfidence gap', data.gap)
+    );
+    find('reteach-card-question').textContent = data.discussionQuestion;
+    find('reteach-card-type').textContent = data.faulty ? `Seeded error: ${data.typeName}` : 'Correct step';
+    find('reteach-card-repair').textContent = data.repair || '';
+    find('reteach-card-answer').hidden = projectorBlind;
+    const projectBtn = find('reteach-card-project');
+    projectBtn.textContent = projectorBlind ? 'Reveal reference repair' : 'Project for class';
+    projectBtn.setAttribute('aria-pressed', projectorBlind ? 'true' : 'false');
+  }
+
   function render() {
     const available = classCases(host.cases(), reports);
     badge.hidden = !synthetic;
@@ -57,6 +80,7 @@ export function createClassPanel(dialog, opener, host) {
     find('class-clear').disabled = reports.length === 0;
     if (!available.length) {
       summary = null;
+      find('reteach-card').hidden = true;
       return;
     }
     const chosen = available.find((caseData) => caseData.id === picker.value) || available[0];
@@ -70,6 +94,7 @@ export function createClassPanel(dialog, opener, host) {
       reteach && buildNode('blockquote', { className: 'selected-evidence', text: keepMathTogether(reteach.text) }),
       reteach?.repair && buildNode('p', { className: 'class-repair', text: reteach.repair })
     ].filter(Boolean));
+    renderReteachCard(chosen);
     find('class-figures').replaceChildren(
       figure('Students finished', String(summary.students)),
       figure('Catch rate', percentLabel(summary.catchRate)),
@@ -121,6 +146,7 @@ export function createClassPanel(dialog, opener, host) {
   find('class-sample').addEventListener('click', () => {
     reports = syntheticClassReports().map((text) => parseStudentReport(text, host.cases()).report);
     synthetic = true;
+    projectorBlind = false;
     setProblems([]);
     status.textContent = `${reports.length} invented students loaded.`;
     render();
@@ -128,12 +154,44 @@ export function createClassPanel(dialog, opener, host) {
   find('class-clear').addEventListener('click', () => {
     reports = [];
     synthetic = false;
+    projectorBlind = false;
     setProblems([]);
     status.textContent = 'Class cleared.';
     render();
     find('class-files').focus();
   });
-  picker.addEventListener('change', render);
+  picker.addEventListener('change', () => {
+    projectorBlind = false;
+    render();
+  });
+  find('reteach-card-project').addEventListener('click', () => {
+    projectorBlind = !projectorBlind;
+    const available = classCases(host.cases(), reports);
+    const chosen = available.find((caseData) => caseData.id === picker.value) || available[0];
+    if (chosen) renderReteachCard(chosen);
+  });
+  find('reteach-card-copy').addEventListener('click', async () => {
+    const available = classCases(host.cases(), reports);
+    const chosen = available.find((caseData) => caseData.id === picker.value) || available[0];
+    if (!chosen || !summary) return;
+    const markdown = buildDiscussionPromptMarkdown(summary, chosen, { synthetic });
+    if (!markdown) return;
+    const button = find('reteach-card-copy');
+    try {
+      await navigator.clipboard.writeText(markdown);
+      button.classList.add('copied');
+      button.textContent = 'Copied';
+      if (copiedTimer !== null) window.clearTimeout(copiedTimer);
+      copiedTimer = window.setTimeout(() => {
+        copiedTimer = null;
+        button.classList.remove('copied');
+        button.textContent = 'Copy discussion prompt';
+      }, 2000);
+      status.textContent = 'Discussion prompt copied to the clipboard.';
+    } catch (_) {
+      status.textContent = 'Clipboard unavailable. Select the printed sheet and copy from there.';
+    }
+  });
   const exportSummary = (kind) => {
     const now = new Date().toISOString();
     const name = classFileNames(summary, synthetic, now.slice(0, 10))[kind];

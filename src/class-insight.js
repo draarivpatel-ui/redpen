@@ -251,6 +251,72 @@ export function classFileNames(summary, synthetic, dateStamp) {
   return Object.freeze({ csv: `${base}.csv`, markdown: `${base}.md` });
 }
 
+export const RETEACH_DISCUSSION_QUESTION = 'What would you challenge here, and why?';
+
+// Structured data for the Tomorrow's Reteach Card. Every value comes from the summary and the
+// case, so the card updates the moment the class or the chosen case changes. Nothing is hardcoded.
+export function buildReteachCardData(summary, caseData, { synthetic = false } = {}) {
+  const step = summary.reteach;
+  if (!step || !caseData) return null;
+  return Object.freeze({
+    prompt: caseData.prompt,
+    caseTitle: caseData.title,
+    stepLabel: step.label,
+    stepText: step.text,
+    faulty: step.faulty,
+    typeName: step.typeName,
+    repair: step.repair,
+    rateLabel: step.faulty ? 'Catch rate' : 'False-alarm rate',
+    rateValue: percentLabel(step.faulty ? step.catchRate : step.falseAlarmRate),
+    meanConfidence: percentLabel(step.meanConfidence),
+    gap: gapLabel(step.gap),
+    misjudged: step.misjudged,
+    students: summary.students,
+    discussionQuestion: RETEACH_DISCUSSION_QUESTION,
+    syntheticLabel: synthetic ? SYNTHETIC_CLASS_LABEL : null
+  });
+}
+
+// A classroom-ready Markdown bell-ringer. Plain text only, no em or en dashes, formula-neutralized
+// and markup-escaped so a hostile case title or step cannot inject links or scripts. Carries the
+// synthetic disclosure whenever the made-up cohort is loaded.
+export function buildDiscussionPromptMarkdown(summary, caseData, { synthetic = false } = {}) {
+  const step = summary.reteach;
+  if (!step || !caseData) return '';
+  const cell = (value) => escapeMarkdownCell(neutralizeFormula(value));
+  const lines = [
+    '# Tomorrow\'s Reteach: 5-Minute Warm-Up',
+    ''
+  ];
+  if (synthetic) {
+    lines.push(`**${SYNTHETIC_CLASS_LABEL}**`, '');
+  }
+  lines.push(
+    `**Case:** ${cell(caseData.title)}`,
+    '',
+    '## Prompt',
+    '',
+    cell(caseData.prompt),
+    '',
+    `## ${cell(step.label)}`,
+    '',
+    `> ${cell(step.text)}`,
+    ''
+  );
+  const stat = step.faulty
+    ? `${step.misjudged} of ${summary.students} students missed this seeded fault. Catch rate ${percentLabel(step.catchRate)}. Mean confidence ${percentLabel(step.meanConfidence)}.`
+    : `${step.misjudged} of ${summary.students} students flagged this correct step. False-alarm rate ${percentLabel(step.falseAlarmRate)}. Mean confidence ${percentLabel(step.meanConfidence)}.`;
+  lines.push(
+    `**Class blind spot:** ${cell(stat)}`,
+    '',
+    '## Discussion',
+    '',
+    RETEACH_DISCUSSION_QUESTION,
+    ''
+  );
+  return lines.join('\n');
+}
+
 // A fixed made-up class. Each row says how many of the 24 invented students flag a step, how many
 // of those name an accepted type, and roughly how sure they are. It exists to show the desk working.
 const SYNTHETIC_STUDENTS = 24;

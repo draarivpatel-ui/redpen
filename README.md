@@ -18,6 +18,8 @@ Under **For teachers**, **Author a case** turns any AI answer from your own unit
 
 Students export a JSON report after they finish. **Class insight** reads those files together and shows, for each step, how many students flagged it, the catch rate or false-alarm rate, the mean confidence, and the overconfidence gap. It names the step to reteach tomorrow and exports a CSV or Markdown summary. **Load synthetic 24-student algebra cohort** shows the desk without any student files. That class is made up, and every view and export of it says "Synthetic sample class, not a real pilot".
 
+**Tomorrow's Reteach Card** turns the top reteach step into a five-minute warm-up. The card shows the case prompt, the exact flagged step, the catch or false-alarm rate, the mean confidence, and the overconfidence gap, all bound live to the class data. **Project for class** hides the error label and reference repair so only the prompt, the step, and the discussion question "What would you challenge here, and why?" are visible. **Reveal reference repair** brings the answer key back during discussion. **Copy discussion prompt** copies a classroom-ready Markdown bell-ringer to the clipboard. The printed class sheet includes the card.
+
 ## Why it matters
 
 Students now receive polished answers before they have built the habit of checking them. Two lines of research describe why that matters.
@@ -42,6 +44,7 @@ Redpen trains the missing skill directly. The student decides which steps deserv
 - An optional local student code that appears in exported filenames and reports, sanitized for filename and spreadsheet safety
 - Teacher-written cases that run on the same scoring engine, with local storage, multi-tab sync, `.json` files, and `#case=` links
 - A class desk that combines student reports in one browser tab, with a step table, a reteach pick, and CSV and Markdown summaries
+- A Tomorrow's Reteach Card that turns the top reteach step into a projectable five-minute warm-up with a blind-to-reveal answer key toggle and a one-click Markdown discussion prompt
 - Classroom-ready CSV exports with per-case scores, recall, false alarms, and missed-fault rows for revealed cases only
 - Explicit confidence selection from 50 to 100 before any grade is submitted, enforced in the scoring engine and storage normalization so legacy or edited values below 50 clamp to the floor
 - A blind-spot radar chart plus an accessible evidence table, with blind spots requiring at least three seeded faults
@@ -84,8 +87,8 @@ npm run verify:browser
 
 Run the tests with Node 20 or newer. Browser verification uses Chrome for macOS in a temporary profile with downloads disabled.
 
-- The Node suite passes 312 tests.
-- The static check verifies the generated fallback, 34 JavaScript files and 20 runtime files, including local references, cache versions, manifest and icons.
+- The Node suite passes 337 tests.
+- The static check verifies the generated fallback, 35 JavaScript files and 20 runtime files, including local references, cache versions, manifest and icons.
 - Headless Chrome passes 901 browser assertions across 11 configurations. Desktop (1440x900) and mobile (390x844 at 2x) run the full grading flow over HTTP and `file://`. Layout checks cover 1280x800, 1366x768, 1024x900 and 768x900. The teacher tools run at 1280x800 and 390x844 over HTTP and at 1280x800 over `file://`.
 - The teacher checks write, save, share, grade, export, import and delete a custom case, open and reject case links, sync two tabs, and build a class from both the synthetic cohort and a student report the app exported. They measure contrast in both themes, dialog overflow, and 44px touch targets on the phone.
 - The browser checks neutral steps in every case, locked feedback, hidden totals in reports, keyboard navigation, the mobile case switcher, Escape to clear a selection, contrast in both themes, reduced motion, print styles, the guided tour and offline replay against unavailable and stalled origins. Six matching pairs of [screenshots](verification/) are compared byte for byte. The 1280x800 first view and four views of the teacher tools bring the total to 17 PNGs.

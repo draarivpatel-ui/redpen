@@ -11,7 +11,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="./assets/brand.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=2026-12-28-12">
+  <link rel="stylesheet" href="./styles.css?v=2026-12-28-13">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to grading workspace</a>
@@ -280,6 +280,21 @@
         <h3 id="class-reteach-heading">Reteach</h3>
         <div id="class-reteach-body"></div>
       </section>
+      <section class="reteach-card" id="reteach-card" aria-labelledby="reteach-card-heading" hidden>
+        <h3 id="reteach-card-heading">Tomorrow's Reteach Card</h3>
+        <p class="reteach-card-prompt" id="reteach-card-prompt"></p>
+        <blockquote class="reteach-card-step selected-evidence" id="reteach-card-step"></blockquote>
+        <dl class="reteach-card-stats" id="reteach-card-stats"></dl>
+        <p class="reteach-card-question" id="reteach-card-question"></p>
+        <div class="reteach-card-answer" id="reteach-card-answer">
+          <p class="reteach-card-type" id="reteach-card-type"></p>
+          <p class="reteach-card-repair class-repair" id="reteach-card-repair"></p>
+        </div>
+        <div class="form-actions reteach-card-actions">
+          <button class="button secondary-action" type="button" id="reteach-card-project">Project for class</button>
+          <button class="button secondary-action" type="button" id="reteach-card-copy">Copy discussion prompt</button>
+        </div>
+      </section>
       <dl class="class-figures" id="class-figures"></dl>
       <section aria-labelledby="class-table-heading">
         <h3 id="class-table-heading">Class Error-Catch and Calibration</h3>
@@ -363,6 +378,6 @@
   <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
   <noscript><p class="noscript-warning">Redpen needs JavaScript because the grading, scoring, offline evidence, and export logic run locally in the browser.</p></noscript>
 
-  <script src="./src/boot.js?v=2026-12-28-12"></script>
+  <script src="./src/boot.js?v=2026-12-28-13"></script>
 </body>
 </html>
