@@ -58,9 +58,18 @@ test('print CSS shows the class dialog as a static block when printing from the 
 
 test('print CSS keeps the synthetic badge visible when printing from the class desk', () => {
   const printBlock = CSS.slice(CSS.indexOf('@media print'));
-  const badgeRule = printBlock.match(/body\[data-print-desk="class"\] #class-dialog \.class-badge\s*\{[^}]*\}/);
+  const badgeRule = printBlock.match(/body\[data-print-desk="class"\] #class-dialog \.class-badge[\s\S]*?\{[^}]*\}/);
   assert.ok(badgeRule, 'class badge print rule is missing');
   assert.ok(/display:\s*block\s*!important/.test(badgeRule[0]), 'class badge is not forced visible in print');
+});
+
+test('native Cmd+P on open class dialog sets printDesk in beforeprint and styles via :has(#class-dialog[open])', () => {
+  const handler = APP.slice(APP.indexOf('function bindPrintHandlers'), APP.indexOf('function bindStorageSync'));
+  assert.ok(/byId\('class-dialog'\)/.test(handler), 'beforeprint does not inspect class-dialog open state');
+  assert.ok(/classDialog && classDialog\.open \? 'class' : 'student'/.test(handler), 'beforeprint does not set printDesk for native print');
+  const printBlock = CSS.slice(CSS.indexOf('@media print'));
+  assert.ok(/body:has\(#class-dialog\[open\]\):not\(\[data-print-desk="student"\]\) \.teacher-dialog#class-dialog/.test(printBlock), 'print CSS does not handle native print when class dialog is open');
+  assert.ok(/body:has\(#class-dialog\[open\]\):not\(\[data-print-desk="student"\]\) #class-dialog \.class-badge/.test(printBlock), 'print CSS does not keep synthetic badge visible on native print');
 });
 
 test('print CSS hides class dialog chrome when printing from the class desk', () => {

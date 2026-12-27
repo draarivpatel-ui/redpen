@@ -84,7 +84,7 @@ npm run verify:browser
 
 Run the tests with Node 20 or newer. Browser verification uses Chrome for macOS in a temporary profile with downloads disabled.
 
-- The Node suite passes 311 tests.
+- The Node suite passes 312 tests.
 - The static check verifies the generated fallback, 34 JavaScript files and 20 runtime files, including local references, cache versions, manifest and icons.
 - Headless Chrome passes 901 browser assertions across 11 configurations. Desktop (1440x900) and mobile (390x844 at 2x) run the full grading flow over HTTP and `file://`. Layout checks cover 1280x800, 1366x768, 1024x900 and 768x900. The teacher tools run at 1280x800 and 390x844 over HTTP and at 1280x800 over `file://`.
 - The teacher checks write, save, share, grade, export, import and delete a custom case, open and reject case links, sync two tabs, and build a class from both the synthetic cohort and a student report the app exported. They measure contrast in both themes, dialog overflow, and 44px touch targets on the phone.

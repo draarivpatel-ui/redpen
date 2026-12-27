@@ -3016,15 +3016,20 @@ kbd {
     display: none !important;
   }
 
-  /* When printing from the Class Insight desk, only the class report prints. */
+  /* When printing from the Class Insight desk (button or native Cmd+P), only the class report prints. */
   body[data-print-desk="class"] .app-layout,
   body[data-print-desk="class"] .app-header,
   body[data-print-desk="class"] .app-footer,
-  body[data-print-desk="class"] .skip-link {
+  body[data-print-desk="class"] .skip-link,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) .app-layout,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) .app-header,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) .app-footer,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) .skip-link {
     display: none !important;
   }
 
-  body[data-print-desk="class"] .teacher-dialog#class-dialog {
+  body[data-print-desk="class"] .teacher-dialog#class-dialog,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) .teacher-dialog#class-dialog {
     display: block !important;
     position: static;
     width: auto;
@@ -3039,7 +3044,8 @@ kbd {
     color: black;
   }
 
-  body[data-print-desk="class"] .teacher-dialog#class-dialog::backdrop {
+  body[data-print-desk="class"] .teacher-dialog#class-dialog::backdrop,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) .teacher-dialog#class-dialog::backdrop {
     display: none;
   }
 
@@ -3050,15 +3056,25 @@ kbd {
   body[data-print-desk="class"] #class-dialog .class-problems,
   body[data-print-desk="class"] #class-dialog .form-actions,
   body[data-print-desk="class"] #class-dialog .score-method:not([open]),
-  body[data-print-desk="class"] #class-dialog .class-case-field {
+  body[data-print-desk="class"] #class-dialog .class-case-field,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .dialog-head,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-sources,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .author-note,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .panel-status,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-problems,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .form-actions,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .score-method:not([open]),
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-case-field {
     display: none !important;
   }
 
-  body[data-print-desk="class"] #class-dialog #class-results {
+  body[data-print-desk="class"] #class-dialog #class-results,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog #class-results {
     display: block !important;
   }
 
-  body[data-print-desk="class"] #class-dialog .class-badge {
+  body[data-print-desk="class"] #class-dialog .class-badge,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-badge {
     display: block !important;
     border: 2px solid black;
     padding: 0.3rem 0.6rem;
@@ -3067,53 +3083,63 @@ kbd {
     font-size: 0.95rem;
   }
 
-  body[data-print-desk="class"] #class-dialog .class-reteach {
+  body[data-print-desk="class"] #class-dialog .class-reteach,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-reteach {
     break-inside: avoid;
     margin-bottom: 0.8rem;
   }
 
-  body[data-print-desk="class"] #class-dialog .class-figures {
+  body[data-print-desk="class"] #class-dialog .class-figures,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-figures {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     gap: 0.4rem;
     margin: 0 0 0.8rem;
   }
 
-  body[data-print-desk="class"] #class-dialog .class-figures > div {
+  body[data-print-desk="class"] #class-dialog .class-figures > div,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-figures > div {
     border: 1px solid #999;
     padding: 0.3rem;
     text-align: center;
   }
 
-  body[data-print-desk="class"] #class-dialog .class-figures dt {
+  body[data-print-desk="class"] #class-dialog .class-figures dt,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-figures dt {
     font-size: 0.75rem;
     font-weight: 400;
   }
 
-  body[data-print-desk="class"] #class-dialog .class-figures dd {
+  body[data-print-desk="class"] #class-dialog .class-figures dd,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-figures dd {
     margin: 0;
     font-size: 1.1rem;
     font-weight: 700;
   }
 
-  body[data-print-desk="class"] #class-dialog .class-table {
+  body[data-print-desk="class"] #class-dialog .class-table,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-table {
     width: 100%;
     border-collapse: collapse;
     font-size: 0.8rem;
   }
 
   body[data-print-desk="class"] #class-dialog .class-table th,
-  body[data-print-desk="class"] #class-dialog .class-table td {
+  body[data-print-desk="class"] #class-dialog .class-table td,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-table th,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-table td {
     border: 1px solid #999;
     padding: 0.25rem 0.4rem;
     text-align: left;
   }
 
-  body[data-print-desk="class"] #class-dialog .reteach-row {
+  body[data-print-desk="class"] #class-dialog .reteach-row,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-row {
     background: #eee;
   }
 
-  body[data-print-desk="class"] #class-dialog .rate-bar {
+  body[data-print-desk="class"] #class-dialog .rate-bar,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .rate-bar {
     display: none;
   }
 

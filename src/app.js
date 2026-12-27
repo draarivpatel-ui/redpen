@@ -291,6 +291,10 @@ function initialize() {
 function bindPrintHandlers() {
   let forcedOpen = [];
   window.addEventListener('beforeprint', () => {
+    if (!document.body.dataset.printDesk) {
+      const classDialog = byId('class-dialog');
+      document.body.dataset.printDesk = classDialog && classDialog.open ? 'class' : 'student';
+    }
     forcedOpen = [];
     for (const details of document.querySelectorAll('details.source-details')) {
       if (!details.open) {
@@ -1617,7 +1621,7 @@ function registerServiceWorker() {
 
 function isEditableTarget(target) {
   if (!target || !target.closest) return false;
-  return Boolean(target.closest('textarea, select, input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], [contenteditable="true"]'));
+  return Boolean(target.closest('textarea, select, input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], input[type="range"], [contenteditable="true"]'));
 }
 
 function anyDialogOpen() {

@@ -36,6 +36,7 @@ test('app.js gates all shortcuts behind an editable-target check', () => {
   assert.ok(/select/.test(helper), 'isEditableTarget does not cover select');
   assert.ok(/contenteditable/.test(helper), 'isEditableTarget does not cover contenteditable');
   assert.ok(/input\[type="text"\]/.test(helper), 'isEditableTarget does not cover text inputs');
+  assert.ok(/input\[type="range"\]/.test(helper), 'isEditableTarget does not cover range sliders');
 });
 
 test('app.js gates all shortcuts behind a dialog-open check', () => {
