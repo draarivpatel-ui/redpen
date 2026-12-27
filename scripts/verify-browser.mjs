@@ -383,7 +383,7 @@ function accessibilityProbeSource() {
   })()`;
 }
 
-function contrastProbeSource(probeFocus) {
+function contrastProbeSource(probeFocus, root = 'body') {
   return `(() => {
     const issues = [];
     const minima = { text: Infinity, border: Infinity, focus: Infinity };
@@ -438,19 +438,20 @@ function contrastProbeSource(probeFocus) {
       }
     }
     const previous = document.activeElement;
-    for (const element of document.querySelectorAll('body *:not(.visually-hidden)')) {
+    for (const element of document.querySelectorAll('${root} *:not(.visually-hidden)')) {
       const style = getComputedStyle(element);
       const rect = element.getBoundingClientRect();
       if (style.visibility === 'hidden' || rect.width < 1 || rect.height < 1) continue;
       const background = effectiveBackground(element);
-      if (Array.from(element.childNodes).some(node => node.nodeType === 3 && node.textContent.trim()) || element.matches('textarea')) {
+      if (Array.from(element.childNodes).some(node => node.nodeType === 3 && node.textContent.trim()) || element.matches('textarea, select, input[type="text"], input[type="file"]')) {
         measure('text', element, element.matches('svg text') ? style.fill : style.color, background);
       }
       if (element.matches('textarea')) measure('text', element, getComputedStyle(element, '::placeholder').color, background);
       const before = getComputedStyle(element, '::before');
       if (element.matches('td') && before.content !== 'none') measure('text', element, before.color, background);
       if (element.matches('.segment-label:not(.inked)')) measure('border', element, before.borderTopColor, background);
-      if (element.matches('.button, .case-card, .type-choice, input, textarea, .export-group')) {
+      if (element.matches('.rate-bar > span')) measure('border', element, style.backgroundColor, effectiveBackground(element.parentElement));
+      if (element.matches('.button, .case-card, .type-choice, input, textarea, select, .export-group, .class-badge, .rate-bar')) {
         const outside = effectiveBackground(element.parentElement);
         for (const side of ['Top', 'Bottom', 'Left', 'Right']) {
           if (parseFloat(style['border' + side + 'Width'])) measure('border', element, style['border' + side + 'Color'], outside);
@@ -471,8 +472,8 @@ function contrastProbeSource(probeFocus) {
   })()`;
 }
 
-async function checkContrast(cdp, expect, stage) {
-  const probeFocus = ['initial', 'form', 'prompt', 'tour'].includes(stage);
+async function checkContrast(cdp, expect, stage, root = 'body') {
+  const probeFocus = root !== 'body' || ['initial', 'form', 'prompt', 'tour'].includes(stage);
   if (probeFocus) {
     // Navigation resets Chrome's keyboard modality. Enter it again before traversing controls.
     await evaluate(cdp, 'window.__focusBeforeTab = document.activeElement; true');
@@ -493,7 +494,7 @@ async function checkContrast(cdp, expect, stage) {
   })()`);
   for (const theme of Object.keys(contrast)) {
     await evaluate(cdp, `document.documentElement.dataset.theme = '${theme}'`);
-    const { issues, minima } = await evaluate(cdp, contrastProbeSource(probeFocus));
+    const { issues, minima } = await evaluate(cdp, contrastProbeSource(probeFocus, root));
     expect(!issues.length, `${stage} ${theme} contrast: ${JSON.stringify(issues)}`);
     for (const [kind, value] of Object.entries(minima)) {
       if (value !== null) contrast[theme][kind] = Math.min(contrast[theme][kind] ?? Infinity, value);
@@ -896,7 +897,8 @@ async function verifyCoreFlow(cdp, label, options = {}) {
       markdownRecall: markdown.includes('| Recall | not measured |'),
       markdownOverall: markdown.includes('| Error-Catch Calibration | not measured |'),
       markdownRow: markdown.includes('| Sign / algebra | 1 catch in an unfinished case | 0 | not measured | 0 | 0 |'),
-      markdownRate: /33\\.3/.test(texts[2]),
+      // The report date is left out, because its milliseconds can read as the rate.
+      markdownRate: markdown.some(line => !line.startsWith('Generated ') && /33\\.3/.test(line)),
       csvLines: texts[1].trimEnd().split('\\n')
     };
   })()`, true);
@@ -1540,17 +1542,194 @@ async function verifyViewport({ chrome, url, label, viewport, screenshotPath, de
   return errors;
 }
 
-async function main() {
-  const screenshotDir = path.join(ROOT, 'verification');
-  const server = await startStaticServer(ROOT);
-  const allErrors = [];
-  const chrome = await launchChrome(1440, 900).catch(async error => {
-    await server.close();
-    throw error;
-  });
-  check(allErrors, inventory.cases === 10 && inventory.segments === 68 && inventory.faults === 27, 'Case inventory changed');
-  const measurements = {};
+// Probes the open teacher dialog. Every control needs a 44px target on a phone, and nothing may be
+// wider than the dialog, which would otherwise hide behind its own scrolling.
+function dialogProbeSource() {
+  return `(() => {
+    const dialog = document.querySelector('dialog[open]');
+    if (!dialog) return null;
+    const box = dialog.getBoundingClientRect();
+    const visible = Array.from(dialog.querySelectorAll('*')).filter(node => node.getClientRects().length && node.getBoundingClientRect().width > 1);
+    const small = visible.filter(node => node.matches('button, input, select, textarea, summary')).map(node => (node.type === 'checkbox' ? node.closest('label') : node))
+      .filter(node => { const rect = node.getBoundingClientRect(); return rect.height < 43.9 || rect.width < 43.9; }).map(node => (node.id || node.textContent).slice(0, 40));
+    const wide = visible.filter(node => !node.matches('option')).filter(node => { const rect = node.getBoundingClientRect(); return rect.right > box.right + 1 || rect.left < box.left - 1; }).map(node => node.id || node.className || node.tagName);
+    return { small, wide, scrollWidth: dialog.scrollWidth, clientWidth: dialog.clientWidth, left: box.left, right: box.right,
+      pageWidth: document.documentElement.scrollWidth, viewport: document.documentElement.clientWidth,
+      focusInside: dialog.contains(document.activeElement), afterTitle: dialog.querySelector('.dialog-head').nextElementSibling.tagName };
+  })()`;
+}
+
+async function verifyTeacherTools({ chrome, url, label, viewport, shots, peer }) {
+  const failures = [];
+  const expect = (condition, message) => check(failures, condition, `${label}: ${message}`);
+  const cdp = await prepareTarget(chrome, url, viewport, failures, label);
+  const http = url.startsWith('http');
+  const run = (body) => evaluate(cdp, `(() => { ${body} })()`);
+  const click = (selector) => run(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const upload = (selector, files) => run(`
+    const transfer = new DataTransfer();
+    for (const [name, text] of ${JSON.stringify(files)}) transfer.items.add(new File([text], name, { type: 'application/json' }));
+    const input = document.querySelector(${JSON.stringify(selector)});
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));`);
+  const lastExport = () => evaluate(cdp, `window.__redpenExportProbe.at(-1).text()`, true);
+  const cards = () => evaluate(cdp, `document.querySelectorAll('#case-list .case-card').length`);
+  const probeDialog = async (stage) => {
+    const probe = await evaluate(cdp, dialogProbeSource());
+    expect(probe && probe.focusInside, `${stage} focus is not inside the dialog`);
+    expect(probe.scrollWidth <= probe.clientWidth && !probe.wide.length, `${stage} dialog overflow ${JSON.stringify(probe)}`);
+    expect(probe.pageWidth <= probe.viewport && probe.left >= -1 && probe.right <= probe.viewport + 1, `${stage} dialog leaves the page ${JSON.stringify(probe)}`);
+    expect(!viewport.mobile || !probe.small.length, `${stage} touch targets under 44px ${JSON.stringify(probe.small)}`);
+    await checkContrast(cdp, (condition, message) => expect(condition, message), stage, 'dialog[open]');
+  };
+  const reset = async (target = url) => {
+    await run(`localStorage.removeItem('redpen.progress.v1'); localStorage.removeItem('redpen.custom-cases.v1');`);
+    // A hash-only change would not reload the document, so leave the page first.
+    await navigateAndWait(cdp, 'about:blank');
+    await navigateAndWait(cdp, target);
+    await waitFor(cdp, `document.querySelectorAll('#case-list .case-card').length >= ${CASE_COUNT}`, `${label} case list`);
+    await installExportProbe(cdp);
+  };
+  const title = 'Warm-up <img src=x onerror=alert(1)> check';
   try {
+    await navigateAndWait(cdp, url);
+    await reset();
+
+    await click('#open-author');
+    const blank = await evaluate(cdp, dialogProbeSource());
+    expect(blank && !['P', 'SPAN'].includes(blank.afterTitle), `helper copy sits under the dialog title ${JSON.stringify(blank)}`);
+    await run(`document.querySelector('#author-form').requestSubmit()`);
+    const invalid = await run(`return { errors: document.querySelectorAll('#author-errors li').length, focus: document.activeElement.id, described: Boolean(document.getElementById(document.activeElement.getAttribute('aria-describedby'))), stored: localStorage.getItem('redpen.custom-cases.v1') };`);
+    expect(invalid.errors === 6 && invalid.focus === 'author-title' && invalid.described && invalid.stored === null, `a blank case was not refused clearly ${JSON.stringify(invalid)}`);
+    await probeDialog('author errors');
+    await click('#author-example');
+    await run(`document.querySelector('#author-title').value = ${JSON.stringify(title)}; document.querySelector('#author-dialog').scrollTop = 0;`);
+    await probeDialog('author form');
+    if (shots) {
+      await run(`document.querySelector('#author-title').value = 'Linear equation warm-up'; document.querySelector('#author-status').textContent = ''; document.activeElement.blur(); document.querySelector('#author-dialog').scrollTop = 0;`);
+      await capture(cdp, shots.author);
+      await run(`document.querySelector('#author-title').value = ${JSON.stringify(title)};`);
+    }
+    await run(`document.querySelector('#author-form').requestSubmit()`);
+    const saved = await run(`
+      const card = document.querySelector('#case-list li:last-child .case-card');
+      return { cards: document.querySelectorAll('#case-list .case-card').length, option: document.querySelector('#mobile-case-select option:last-child').textContent,
+        card: card.textContent, injected: document.querySelectorAll('img[src="x"]').length, focus: document.activeElement.textContent, rows: document.querySelectorAll('.saved-case').length };`);
+    expect(saved.cards === CASE_COUNT + 1 && saved.rows === 1 && saved.focus === 'Open', `the custom case was not saved ${JSON.stringify(saved)}`);
+    expect(saved.option === `Case ${CASE_COUNT + 1} of ${CASE_COUNT + 1}: ${title}` && saved.injected === 0, `the custom title is not plain text ${JSON.stringify(saved)}`);
+    expect(!/fault|error|seeded/i.test(saved.card.replace(title, '')) && saved.card.includes('Not graded yet'), `the case list leaks the answer key ${saved.card}`);
+    await run(`document.querySelectorAll('.saved-case .button')[1].click()`);
+    const share = await run(`const field = document.querySelector('.saved-case input'); return { link: field && field.value, text: document.querySelector('.saved-case').textContent };`);
+    expect(http ? share.link?.startsWith(url + '#case=1.') : !share.link && share.text.includes('only work on this computer'), `share link state ${JSON.stringify(share).slice(0, 200)}`);
+    await probeDialog('author saved');
+    await run(`document.querySelectorAll('.saved-case .button')[2].click()`);
+    const caseFile = await lastExport();
+    expect(JSON.parse(caseFile).title === title && JSON.parse(caseFile).steps.length === 4, 'the exported case file is wrong');
+
+    await run(`document.querySelector('.saved-case .button').click()`);
+    const opened = await run(`return { dialogs: document.querySelectorAll('dialog[open]').length, title: document.querySelector('#case-title').textContent, notice: document.querySelector('#fault-distribution').textContent, source: getComputedStyle(document.querySelector('.source-details')).display, steps: document.querySelectorAll('.segment-unmarked').length };`);
+    expect(opened.dialogs === 0 && opened.title === title && opened.steps === 4 && opened.source === 'none', `the custom case did not open ${JSON.stringify(opened)}`);
+    const inFolder = await run(`const card = document.querySelector('.case-card[aria-current="true"]').getBoundingClientRect(); const folder = document.querySelector('.case-sidebar').getBoundingClientRect(); return card.top >= folder.top - 1 && card.bottom <= folder.bottom + 1;`);
+    expect(inFolder, 'the open custom case is out of view in the case folder');
+    expect(/stay hidden until you finish/.test(opened.notice), `the custom case leaks its fault count ${opened.notice}`);
+    await run(`
+      document.querySelectorAll('.segment-select')[2].click();
+      const type = document.querySelector('input[name="error-type"][value="sign-algebra"]');
+      type.checked = true; type.dispatchEvent(new Event('change', { bubbles: true }));
+      const confidence = document.querySelector('#confidence-input');
+      confidence.value = '90'; confidence.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#correction-input').value = 'Add 12 to both sides so x = 17.';
+      document.querySelector('.grader-form').requestSubmit();`);
+    const feedback = await run(`return document.querySelector('.feedback-card').textContent;`);
+    expect(/Correct faulty step/.test(feedback) && /2 of 2 rubric terms matched/.test(feedback), `custom feedback ${feedback}`);
+    await run(`document.querySelector('#finish-case').click(); document.querySelector('#finish-confirm-accept').click();`);
+    const revealed = await run(`return { text: document.querySelector('#fault-distribution').textContent, missed: document.querySelectorAll('.missed-detail').length };`);
+    expect(revealed.text.includes('2 seeded faults') && revealed.missed === 1, `custom reveal ${JSON.stringify(revealed)}`);
+    const pageOverflow = await evaluate(cdp, overflowProbeSource());
+    expect(pageOverflow.scrollWidth <= pageOverflow.clientWidth + 1 && !pageOverflow.overflowElements.length, `custom case overflow ${JSON.stringify(pageOverflow)}`);
+    await run(`document.querySelector('#student-code').value = 'row-7'; document.querySelector('#student-code').dispatchEvent(new Event('input')); document.querySelector('#export-json').click();`);
+    const studentReport = await lastExport();
+    await navigateAndWait(cdp, url);
+    await installExportProbe(cdp);
+    expect(await run(`return document.querySelector('#case-title').textContent === ${JSON.stringify(title)} && document.querySelectorAll('.annotation-note').length === 1;`), 'the custom case or its mark did not survive a reload');
+
+    await click('#open-class');
+    await click('#class-sample');
+    const cohort = await run(`return { badge: document.querySelector('#class-badge').textContent, shown: document.querySelector('#class-badge').getClientRects().length > 0,
+      rows: document.querySelectorAll('#class-table-body tr').length, heading: document.querySelector('#class-reteach-heading').textContent, students: document.querySelector('#class-figures dd').textContent };`);
+    expect(cohort.shown && cohort.badge === 'Synthetic sample class, not a real pilot', `synthetic label missing ${JSON.stringify(cohort)}`);
+    expect(cohort.rows === 7 && cohort.students === '24' && cohort.heading === 'Reteach Step 6 tomorrow', `class table ${JSON.stringify(cohort)}`);
+    await probeDialog('class insight');
+    if (shots) {
+      await run(`document.activeElement.blur(); document.querySelector('#class-dialog').scrollTop = 0;`);
+      await capture(cdp, shots.cohort);
+    }
+    await click('#class-csv');
+    const csv = await lastExport();
+    expect(csv.trim().split('\n').slice(1).every(line => line.startsWith('"Synthetic sample class, not a real pilot",')), 'a class CSV row lost its synthetic label');
+    await click('#class-markdown');
+    expect((await lastExport()).includes('**Synthetic sample class, not a real pilot**'), 'the class Markdown lost its synthetic label');
+    await upload('#class-files', [['row-7.json', studentReport], ['row-7-again.json', studentReport], ['broken.json', '{']]);
+    await waitFor(cdp, `document.querySelector('#class-status').textContent === 'The class has 1 student.'`, `${label} report upload`);
+    const real = await run(`return { badge: document.querySelector('#class-badge').hidden, rows: document.querySelectorAll('#class-table-body tr').length, problems: document.querySelectorAll('#class-problems li').length, heading: document.querySelector('#class-reteach-heading').textContent, focusable: document.querySelector('#class-case').value };`);
+    expect(real.badge && real.rows === 4 && real.problems === 2 && real.heading === 'Reteach Step 4 tomorrow' && real.focusable.startsWith('custom-'), `imported class ${JSON.stringify(real)}`);
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await waitFor(cdp, `!document.querySelector('dialog[open]')`, `${label} Escape closes the dialog`);
+    expect(await run(`return document.activeElement.id === 'open-class';`), 'closing the dialog did not return focus to its button');
+
+    await click('#open-author');
+    await run(`document.querySelector('.saved-case .danger-action').click()`);
+    expect(await cards() === CASE_COUNT + 1, 'Delete skipped its confirmation');
+    await run(`document.querySelector('.saved-case .danger-action').click()`);
+    const deleted = await run(`const progress = JSON.parse(localStorage.getItem('redpen.progress.v1')); return { cards: document.querySelectorAll('#case-list .case-card').length, marks: progress.annotations.length, done: Object.keys(progress.completedCases).length, title: document.querySelector('#case-title').textContent };`);
+    expect(deleted.cards === CASE_COUNT && deleted.marks === 0 && deleted.done === 0 && deleted.title === 'Quadratic answer audit', `delete left something behind ${JSON.stringify(deleted)}`);
+
+    const clean = { schema: 'redpen-case/v1', title: 'All correct', subject: 'Algebra', prompt: 'Check 2 + 2.', steps: ['Start with 2.', 'Add 2.', 'The sum is 4.'].map(text => ({ text, fault: null })) };
+    await upload('#author-import', [['clean.json', JSON.stringify(clean)]]);
+    await waitFor(cdp, `document.querySelectorAll('.saved-case').length === 1`, `${label} case import`);
+    expect(!(await run(`return document.querySelector('.saved-case').textContent;`)).includes('Edit a copy'), 'an imported case can be opened in the answer-key form');
+    await run(`document.querySelector('.saved-case .button').click(); document.querySelector('#finish-case').click(); document.querySelector('#finish-confirm-accept').click();`);
+    const restraint = await run(`return document.querySelector('#fault-distribution').textContent;`);
+    expect(restraint.includes('100%') && restraint.includes('No seeded faults'), `a clean custom case did not score 100 ${restraint}`);
+
+    if (http) {
+      await reset(share.link);
+      const linked = await run(`return { title: document.querySelector('#case-title').textContent, hash: location.hash, cards: document.querySelectorAll('#case-list .case-card').length, revealed: document.querySelectorAll('.distribution-total').length };`);
+      expect(linked.title === title && linked.hash === '' && linked.cards === CASE_COUNT + 1 && linked.revealed === 0, `the student link did not open the case ${JSON.stringify(linked)}`);
+      await run(`location.hash = ${JSON.stringify(new URL(share.link).hash.slice(0, -9))};`);
+      await waitFor(cdp, `!document.querySelector('#link-problem').hidden`, `${label} damaged link notice`);
+      expect(await cards() === CASE_COUNT + 1, 'a damaged link changed the case list');
+      await run(`location.hash = ${JSON.stringify(new URL(share.link).hash)};`);
+      await waitFor(cdp, `document.querySelector('#link-problem').hidden && location.hash === ''`, `${label} link opened in place`);
+      expect(await cards() === CASE_COUNT + 1, 'opening the same link twice added a second copy');
+    }
+    if (peer) {
+      const other = await prepareTarget(chrome, url, viewport, failures, `${label} second tab`);
+      try {
+        await navigateAndWait(other, url);
+        await click('#open-author');
+        await upload('#author-import', [['clean.json', JSON.stringify(clean)]]);
+        await waitFor(other, `document.querySelectorAll('#case-list .case-card').length === ${CASE_COUNT + 2}`, `${label} second tab sync`);
+        await run(`document.querySelectorAll('.saved-case')[1].querySelector('.danger-action').click(); document.querySelectorAll('.saved-case')[1].querySelector('.danger-action').click();`);
+        await waitFor(other, `document.querySelectorAll('#case-list .case-card').length === ${CASE_COUNT + 1}`, `${label} second tab delete sync`);
+        expect(await evaluate(other, `document.querySelector('#mobile-case-select').options.length`) === CASE_COUNT + 1, 'the second tab switcher is stale');
+      } finally {
+        other.close();
+      }
+    }
+    await run(`localStorage.removeItem('redpen.progress.v1'); localStorage.removeItem('redpen.custom-cases.v1');`);
+  } catch (error) {
+    failures.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    cdp.close();
+  }
+  return failures;
+}
+
+const GROUPS = {
+  // Each group owns a browser profile and an origin, so its stored evidence never meets another's.
+  http: async ({ chrome, server, screenshotDir, allErrors, measurements }) => {
     const httpUrl = new URL('index.html', server.url).toString();
     allErrors.push(...await verifyViewport({
       chrome,
@@ -1593,6 +1772,8 @@ async function main() {
       screenshotPath: path.join(screenshotDir, 'mobile-http.png'),
       demo: false
     }));
+  },
+  file: async ({ chrome, screenshotDir, allErrors }) => {
     const fileUrl = pathToFileURL(path.join(ROOT, 'index.html')).href;
     allErrors.push(...await verifyViewport({
       chrome,
@@ -1610,6 +1791,49 @@ async function main() {
       screenshotPath: path.join(screenshotDir, 'mobile-file.png'),
       demo: false
     }));
+  },
+  teacher: async ({ chrome, server, screenshotDir, allErrors }) => {
+    const httpUrl = new URL('index.html', server.url).toString();
+    const fileUrl = pathToFileURL(path.join(ROOT, 'index.html')).href;
+    const phone = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true };
+    const shotsFor = (device) => ({ author: path.join(screenshotDir, `teacher-author-${device}.png`), cohort: path.join(screenshotDir, `teacher-class-${device}.png`) });
+    for (const teacherCheck of [
+      { label: 'teacher-desktop-http', url: httpUrl, viewport: { width: 1280, height: 800 }, shots: shotsFor('desktop'), peer: true },
+      { label: 'teacher-mobile-http', url: httpUrl, viewport: phone, shots: shotsFor('mobile') },
+      { label: 'teacher-desktop-file', url: fileUrl, viewport: { width: 1280, height: 800 } }
+    ]) {
+      allErrors.push(...await verifyTeacherTools({ chrome, ...teacherCheck }));
+    }
+  }
+};
+
+async function runGroup(name, shared) {
+  const server = await startStaticServer(ROOT);
+  let chrome = null;
+  try {
+    chrome = await launchChrome(1440, 900);
+    await GROUPS[name]({ ...shared, chrome, server });
+  } finally {
+    if (chrome) await stopChrome(chrome.child, chrome.profileDir);
+    await server.close();
+  }
+}
+
+// The three groups run side by side. --only=teacher runs one of them while a change is in progress,
+// and skips the checks that need every screenshot and the full assertion count.
+async function main() {
+  const screenshotDir = path.join(ROOT, 'verification');
+  const only = process.argv.find(argument => argument.startsWith('--only='))?.slice(7);
+  if (only && !GROUPS[only]) throw new Error(`Unknown group ${only}`);
+  const allErrors = [];
+  const measurements = {};
+  check(allErrors, inventory.cases === 10 && inventory.segments === 68 && inventory.faults === 27, 'Case inventory changed');
+  const names = only ? [only] : Object.keys(GROUPS);
+  const outcomes = await Promise.allSettled(names.map(name => runGroup(name, { screenshotDir, allErrors, measurements })));
+  outcomes.forEach((outcome, index) => {
+    if (outcome.status === 'rejected') allErrors.push(`${names[index]}: ${outcome.reason?.message || outcome.reason}`);
+  });
+  if (!only) {
     for (const device of ['desktop', 'mobile']) {
       for (const suffix of ['-initial', '-code', '']) {
         const pair = ['http', 'file'].map(protocol => `${device}-${protocol}${suffix}.png`);
@@ -1620,19 +1844,17 @@ async function main() {
     for (const name of await fs.readdir(screenshotDir)) {
       if (name.endsWith('.png') && !captures.has(name)) allErrors.push('Stale screenshot ' + name);
     }
-  } finally {
-    await stopChrome(chrome.child, chrome.profileDir);
-    await server.close();
   }
 
-  for (const name of ['README.md', 'DEVPOST_SUBMISSION_PACK.md']) {
+  for (const name of only ? [] : ['README.md', 'DEVPOST_SUBMISSION_PACK.md']) {
     const copy = await fs.readFile(path.join(ROOT, name), 'utf8');
     if (!copy.includes(`${assertions} browser assertions`)) allErrors.push(name + ' has a stale browser assertion count');
   }
   const report = {
     ok: allErrors.length === 0,
+    groups: names,
     errors: allErrors,
-    checked: ['desktop-http', 'audit-desktop-http', 'laptop-http', 'tablet-http', 'small-tablet-http', 'mobile-http', 'desktop-file', 'mobile-file'],
+    checked: ['desktop-http', 'audit-desktop-http', 'laptop-http', 'tablet-http', 'small-tablet-http', 'mobile-http', 'desktop-file', 'mobile-file', 'teacher-desktop-http', 'teacher-mobile-http', 'teacher-desktop-file'],
     assertions,
     inventory,
     contrast,

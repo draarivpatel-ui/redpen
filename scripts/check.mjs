@@ -135,6 +135,14 @@ if (assetVersion && !html.includes(`src/boot.js?v=${assetVersion}`)) fail('index
 if (!sw.includes("cache: 'reload'")) fail('sw.js is missing the required cache reload fetch mode');
 if (!/const NETWORK_TIMEOUT_MS = \d+;/.test(sw) || !/setTimeout\([\s\S]*?NETWORK_TIMEOUT_MS\)/.test(sw)) fail('sw.js is missing the bounded origin wait');
 if (!/self\.addEventListener\('install'/.test(sw) || !/self\.addEventListener\('fetch'/.test(sw)) fail('sw.js is missing install or fetch handlers');
+const cacheNames = sw.match(/redpen-offline-\d[a-z0-9-]*/g) || [];
+if (cacheNames.length !== 1 || cacheNames[0] !== `redpen-offline-${assetVersion}`) fail(`sw.js must name exactly one cache version, found ${cacheNames.join(', ')}`);
+if (!sw.includes("key.startsWith('redpen-offline-') && key !== REDPEN_CACHE")) fail('sw.js must clean up only older Redpen caches');
+if (!/addEventListener\('activate', \(event\) => \{\s*event\.waitUntil\(/.test(sw)) fail('sw.js activate must call waitUntil synchronously');
+if (!sw.includes("url.search = '';")) fail('sw.js must ignore the version query in its cache key');
+for (const relative of runtimeFiles.filter((file) => file.startsWith('src/'))) {
+  if (!sw.includes(`'./${relative}'`)) fail(`sw.js does not precache ${relative}`);
+}
 for (const match of sw.matchAll(/'(\.\/[^']+)'/g)) {
   const file = match[1].replace(/^\.\//, '');
   if (file === '') continue;

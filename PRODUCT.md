@@ -10,7 +10,7 @@ Static HTML5, CSS3, and vanilla JavaScript ES modules. The app runs from a file 
 
 ## Users
 
-High school and early college students who use AI answers but need stronger verification habits. Teachers and hackathon judges are secondary evaluators who need to see how the product measures error detection rather than answer completion.
+High school and early college students who use AI answers but need stronger verification habits. Teachers write their own cases and read class results. Hackathon judges need to see how the product measures error detection rather than answer completion.
 
 ## Product Purpose
 
@@ -26,11 +26,11 @@ A ConstructEd 2026 hackathon prototype that must work as a local static artifact
 
 ## Capabilities and Constraints
 
-Confirmed capabilities are seeded STEM and writing solutions, a varying fault count that can be zero, exact-segment grading, six error classes with accepted second labels, an unscored key concept checklist, correction entry, confidence capture, first-attempt locking after feedback or reveal, completion-aware pooled scoring, blind-spot radar, session persistence, a Show me tour with a first-error preview, dark and light themes, keyboard access, CSV, Markdown, and JSON export. Constraints are no runtime network dependency, no external URLs, no fabricated users or classroom outcomes, no AI service at runtime, and formula-injection-safe CSV export.
+Confirmed capabilities are seeded STEM and writing solutions, a varying fault count that can be zero, exact-segment grading, six error classes with accepted second labels, an unscored key concept checklist, correction entry, confidence capture, first-attempt locking after feedback or reveal, completion-aware pooled scoring, blind-spot radar, session persistence, a Show me tour with a first-error preview, dark and light themes, keyboard access, CSV, Markdown, and JSON export, teacher-written cases shared by link or file, and a class desk that combines student reports in the browser. Constraints are no runtime network dependency, no external URLs, no fabricated users or classroom outcomes, no AI service at runtime, and formula-injection-safe CSV export.
 
 ## Brand Commitments
 
-Name Redpen. The product centers on the familiar teacherly red annotation ritual, translated into a calm digital verification studio. The warm cream paper palette is a deliberate extension of that paper and red-pen metaphor rather than a default beige theme. Titles stand alone without eyebrows, kickers, or helper taglines. No generic neon AI styling.
+Name Redpen. The product centers on the familiar teacherly red annotation ritual, translated into a calm digital verification studio. The warm cream paper palette is a deliberate extension of that paper and red-pen metaphor rather than a default beige theme. The sample class is synthetic and always labeled so. Titles stand alone without eyebrows, kickers, or helper taglines. No generic neon AI styling.
 
 ## Evidence on Hand
 

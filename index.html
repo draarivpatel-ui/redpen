@@ -11,7 +11,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="./assets/brand.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=2026-12-28-10">
+  <link rel="stylesheet" href="./styles.css?v=2026-12-28-11">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to grading workspace</a>
@@ -39,6 +39,11 @@
 
   <div class="app-layout">
     <aside class="case-sidebar" aria-labelledby="cases-heading">
+      <section class="sidebar-panel teacher-panel" aria-labelledby="teacher-heading">
+        <h2 id="teacher-heading">For teachers</h2>
+        <button class="button secondary-action" type="button" id="open-author" aria-haspopup="dialog">Author a case</button>
+        <button class="button secondary-action" type="button" id="open-class" aria-haspopup="dialog">Class insight</button>
+      </section>
       <section class="sidebar-panel">
         <div class="case-list-head">
           <h2 id="cases-heading" tabindex="-1">Practice cases</h2>
@@ -64,6 +69,7 @@
         <select class="mobile-case-select" id="mobile-case-select"></select>
       </div>
       <section class="case-workspace" aria-labelledby="case-title">
+        <p class="link-problem" id="link-problem" role="alert" hidden></p>
         <div class="case-head">
           <h2 id="case-title" tabindex="-1">Loading case</h2>
           <div class="case-head-actions">
@@ -207,9 +213,109 @@
     <p>Redpen runs entirely in this browser. Practice evidence stays local unless the student chooses to export it.</p>
   </footer>
 
+  <dialog class="teacher-dialog" id="author-dialog" aria-labelledby="author-heading">
+    <div class="dialog-head">
+      <h2 id="author-heading">Author a case</h2>
+      <button class="button ghost-action" type="button" data-close-panel>Close</button>
+    </div>
+    <section class="author-saved" id="author-saved-section" aria-labelledby="author-saved-heading" hidden>
+      <h3 id="author-saved-heading">Your custom cases</h3>
+      <ul id="author-saved"></ul>
+    </section>
+    <form id="author-form" novalidate>
+      <div class="author-grid">
+        <div class="author-field">
+          <label for="author-title">Title</label>
+          <input type="text" id="author-title" maxlength="80" autocomplete="off">
+        </div>
+        <div class="author-field">
+          <label for="author-subject">Subject</label>
+          <input type="text" id="author-subject" maxlength="40" autocomplete="off">
+        </div>
+        <div class="author-field author-wide">
+          <label for="author-prompt">Prompt</label>
+          <textarea id="author-prompt" rows="2" maxlength="1200"></textarea>
+        </div>
+      </div>
+      <div id="author-steps"></div>
+      <button class="button secondary-action" type="button" id="author-add-step">Add step</button>
+      <p class="author-note">A case can have no errors at all. Students never see how many there are until they finish.</p>
+      <ul class="author-errors" id="author-errors" role="alert"></ul>
+      <div class="form-actions">
+        <button class="button primary-action" type="submit">Save case</button>
+        <button class="button secondary-action" type="button" id="author-example">Fill with an example</button>
+        <button class="button secondary-action" type="button" id="author-clear">Clear form</button>
+      </div>
+    </form>
+    <div class="author-field file-field">
+      <label for="author-import">Import a case file</label>
+      <input type="file" id="author-import" accept=".json,application/json">
+    </div>
+    <p class="panel-status" id="author-status" role="status"></p>
+  </dialog>
+
+  <dialog class="teacher-dialog" id="class-dialog" aria-labelledby="class-heading">
+    <div class="dialog-head">
+      <h2 id="class-heading">Class insight</h2>
+      <button class="button ghost-action" type="button" data-close-panel>Close</button>
+    </div>
+    <div class="class-sources">
+      <div class="author-field file-field">
+        <label for="class-files">Add student JSON reports</label>
+        <input type="file" id="class-files" accept=".json,application/json" multiple>
+      </div>
+      <button class="button secondary-action" type="button" id="class-sample">Load synthetic 24-student algebra cohort</button>
+      <button class="button secondary-action" type="button" id="class-clear" disabled>Clear class</button>
+    </div>
+    <p class="author-note">Teacher view. Results show the answer key of the chosen case. Reports are read in this tab only and are never uploaded or stored.</p>
+    <p class="panel-status" id="class-status" role="status"></p>
+    <ul class="class-problems" id="class-problems"></ul>
+    <p class="class-badge" id="class-badge" hidden></p>
+    <div id="class-results" hidden>
+      <div class="author-field class-case-field">
+        <label for="class-case">Case</label>
+        <select id="class-case"></select>
+      </div>
+      <section class="class-reteach" aria-labelledby="class-reteach-heading">
+        <h3 id="class-reteach-heading">Reteach</h3>
+        <div id="class-reteach-body"></div>
+      </section>
+      <dl class="class-figures" id="class-figures"></dl>
+      <section aria-labelledby="class-table-heading">
+        <h3 id="class-table-heading">Class Error-Catch and Calibration</h3>
+        <div class="table-wrap">
+          <table role="table" class="class-table" aria-labelledby="class-table-heading">
+            <thead>
+              <tr role="row">
+                <th scope="col" role="columnheader">Step</th>
+                <th scope="col" role="columnheader">Flagged</th>
+                <th scope="col" role="columnheader">Catch rate</th>
+                <th scope="col" role="columnheader">False-alarm rate</th>
+                <th scope="col" role="columnheader">Mean confidence</th>
+                <th scope="col" role="columnheader">Overconfidence gap</th>
+              </tr>
+            </thead>
+            <tbody id="class-table-body"></tbody>
+          </table>
+        </div>
+        <p class="author-note" id="class-unfinished" hidden></p>
+      </section>
+      <details class="score-method">
+        <summary>How the class numbers work</summary>
+        <p>Every rate divides by the students who finished the case. Catch rate applies to steps with a seeded error and false-alarm rate to correct steps. Mean confidence covers only the students who flagged the step.</p>
+        <p>The overconfidence gap is mean confidence minus the share of those marks that were right. Points over means overconfident. On a step with a seeded error every flag is right, so its gap can only be zero or under. On a correct step every flag is wrong, so its gap is the full confidence.</p>
+        <p>The step to reteach is the one the most students judged wrongly, by missing an error or by flagging correct work. Wrong error types break a tie, then the earlier step.</p>
+      </details>
+      <div class="form-actions">
+        <button class="button secondary-action" type="button" id="class-csv">Export class CSV</button>
+        <button class="button secondary-action" type="button" id="class-markdown">Export class Markdown</button>
+      </div>
+    </div>
+  </dialog>
+
   <div class="visually-hidden" id="live-region" aria-live="polite" aria-atomic="true"></div>
   <noscript><p class="noscript-warning">Redpen needs JavaScript because the grading, scoring, offline evidence, and export logic run locally in the browser.</p></noscript>
 
-  <script src="./src/boot.js?v=2026-12-28-10"></script>
+  <script src="./src/boot.js?v=2026-12-28-11"></script>
 </body>
 </html>

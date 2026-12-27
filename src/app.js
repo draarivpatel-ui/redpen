@@ -1,4 +1,4 @@
-import { REDPEN_CASES, getCaseById, seededFaultSummary, caseSwitcherLabel } from './cases.js';
+import { REDPEN_CASES, seededFaultSummary, caseSwitcherLabel } from './cases.js';
 import { ERROR_TYPES, errorTypeById } from './taxonomy.js';
 import { evaluateCaseAttempt, evaluatePortfolio, nextPracticeRecommendation, annotationOutcome, caughtFaultLabel, clampConfidence, latestLockedAnnotation, latestAnnotationsBySegment, blindSpotCaughtLabel, unfinishedCatchLabel, unfinishedMarksLabel, countLabel, computeMasteryTrajectory, formatDeltaPoints, calibrationFeedback } from './scoring.js';
 import { rubricTermsLabel } from './correction.js';
@@ -6,8 +6,17 @@ import { radarPolygonPoints, radarRingPoints, radarAxisLines, radarPoint, blindS
 import { loadProgressFromStorage, saveProgressToStorage, sanitizeStudentCode, REDPEN_STORAGE_KEY } from './storage.js';
 import { buildCsvReport, buildJsonReport, buildMarkdownReport, exportFileNames } from './exporters.js';
 import { JUDGE_DEMO_SCRIPT, createDemoAnnotation } from './demo.js';
+import { CASE_HASH_PREFIX, CUSTOM_CASES_KEY, addCustomEntry, createCustomEntry, decodeCaseHash, loadCustomEntries, removeCaseFromProgress, removeCustomEntry, toPracticeCase } from './custom-cases.js';
+import { keepMathTogether } from './panel-dom.js';
+import { createAuthorPanel } from './author-panel.js';
+import { createClassPanel } from './class-panel.js';
 
-const CASES = REDPEN_CASES;
+// The built-in library plus every custom case saved in this browser. refreshCustomCases rebuilds it.
+let CASES = REDPEN_CASES;
+let customEntries = [];
+// Custom cases this browser could not store. They work until the tab closes.
+let sessionEntries = [];
+let authorPanel = null;
 const STORE_KEY = REDPEN_STORAGE_KEY;
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -64,6 +73,89 @@ function storageAvailable() {
   }
 }
 
+function findCase(caseId) {
+  return CASES.find((item) => item.id === caseId) || null;
+}
+
+// Must run before progress is loaded, because marks for a case that is not in CASES are dropped.
+function refreshCustomCases() {
+  const stored = storageAvailable() ? loadCustomEntries(window.localStorage) : [];
+  sessionEntries = sessionEntries.filter((entry) => !stored.some((item) => item.id === entry.id));
+  customEntries = [...stored, ...sessionEntries];
+  CASES = Object.freeze([...REDPEN_CASES, ...customEntries.map((entry) => toPracticeCase(entry.value))]);
+}
+
+// A full or blocked store never costs a student the case. It falls back to this tab only.
+function saveCustomCase(value, origin) {
+  const entry = createCustomEntry(value, origin);
+  let saved = false;
+  try {
+    saved = storageAvailable() && addCustomEntry(window.localStorage, entry);
+  } catch (_) {
+    saved = false;
+  }
+  if (!saved && !sessionEntries.some((item) => item.id === entry.id)) sessionEntries.push(entry);
+  refreshCustomCases();
+  renderCaseLibrary();
+  return { id: entry.id, saved };
+}
+
+function deleteCustomCase(caseId) {
+  sessionEntries = sessionEntries.filter((entry) => entry.id !== caseId);
+  if (storageAvailable()) removeCustomEntry(window.localStorage, caseId);
+  refreshCustomCases();
+  const wasActive = state.activeCaseId === caseId;
+  state.progress = removeCaseFromProgress(state.progress, caseId, CASES[0].id);
+  delete state.caseRevealed[caseId];
+  persistProgress();
+  if (wasActive) {
+    state.activeCaseId = CASES[0].id;
+    clearStepSelection();
+  }
+  renderAll();
+}
+
+function clearStepSelection() {
+  state.selectedSegmentId = null;
+  state.selectedType = null;
+  state.confidenceTouched = false;
+  state.finishPromptCaseId = null;
+}
+
+function renderCaseLibrary() {
+  renderCaseList();
+  fillMobileCaseSwitcher();
+  renderDashboard();
+}
+
+// Opens the case carried by a #case= link. The hash is removed once the case is stored, so a reload
+// does not repeat the import. It stays when only this tab holds the case, so a reload still works.
+function openSharedCase() {
+  if (!window.location.hash.startsWith(CASE_HASH_PREFIX)) return;
+  const result = decodeCaseHash(window.location.hash);
+  dom.linkProblem.hidden = result.ok;
+  dom.linkProblem.textContent = result.ok ? '' : result.errors[0].message;
+  let clearHash = true;
+  if (result.ok) {
+    const { id, saved } = saveCustomCase(result.value, 'shared');
+    clearHash = saved;
+    for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+    selectCase(id);
+    announce(`${result.value.title} opened from a link.`);
+  }
+  if (!clearHash) return;
+  try {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  } catch (_) {
+    // Some browsers refuse this on file pages. The leftover hash only repeats a harmless import.
+  }
+}
+
+// A link to a file on this computer would show its folder path and open nowhere else.
+function shareBase() {
+  return /^https?:$/.test(window.location.protocol) ? window.location.origin + window.location.pathname : null;
+}
+
 function safeLoadProgress() {
   if (!storageAvailable()) return loadProgressFromStorage(failingMemoryStorage(), CASES, STORE_KEY);
   return loadProgressFromStorage(window.localStorage, CASES, STORE_KEY);
@@ -112,7 +204,7 @@ function activeCompletionOrder() {
 }
 
 function activeCase() {
-  return getCaseById(state.activeCaseId) || CASES[0];
+  return findCase(state.activeCaseId) || CASES[0];
 }
 
 function caseIsRevealed(caseId) {
@@ -126,13 +218,6 @@ function annotationForSegment(caseId, segmentId) {
     if (list[index].caseId === caseId && list[index].segmentId === segmentId) return list[index];
   }
   return null;
-}
-
-// Keeps a short bracket or a short assignment such as x = 2 on one line. Only spaces change.
-function keepMathTogether(text) {
-  return text
-    .replace(/\([^()]{1,14}\)/g, (group) => group.replace(/ /g, '\u00a0'))
-    .replace(/(^|[\s(])([A-Za-z]) = (-?[\d.]+)/g, '$1$2\u00a0=\u00a0$3');
 }
 
 function setText(element, value) {
@@ -161,7 +246,7 @@ function makeButton(className, text, onClick, attributes = {}) {
 function initialize() {
   for (const id of [
     'theme-toggle', 'demo-button', 'export-menu', 'export-json', 'export-csv', 'export-markdown', 'reset-progress',
-    'student-code', 'print-worksheet',
+    'student-code', 'print-worksheet', 'link-problem',
     'case-list', 'case-list-cue', 'storage-state', 'case-title', 'back-to-step', 'case-prompt', 'case-code', 'source-packet', 'fault-distribution',
     'mobile-case-select',
     'segments', 'finish-case', 'finish-confirm', 'finish-confirm-accept', 'finish-confirm-cancel',
@@ -172,6 +257,7 @@ function initialize() {
   ]) {
     dom[id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())] = byId(id);
   }
+  refreshCustomCases();
   state.progress = safeLoadProgress();
   state.activeCaseId = state.progress.activeCaseId || CASES[0].id;
   restoreLockedSelection();
@@ -182,7 +268,18 @@ function initialize() {
   buildMobileCaseSwitcher();
   bindPrintHandlers();
   bindStorageSync();
+  authorPanel = createAuthorPanel(byId('author-dialog'), byId('open-author'), {
+    entries: () => customEntries,
+    save: saveCustomCase,
+    remove: deleteCustomCase,
+    open: selectCase,
+    download: downloadText,
+    shareBase
+  });
+  createClassPanel(byId('class-dialog'), byId('open-class'), { cases: () => CASES, download: downloadText });
   renderAll();
+  openSharedCase();
+  window.addEventListener('hashchange', openSharedCase);
   registerServiceWorker();
 }
 
@@ -209,9 +306,21 @@ function bindPrintHandlers() {
 // When another tab writes progress, reload it cleanly so two tabs never overwrite each other.
 function bindStorageSync() {
   window.addEventListener('storage', (event) => {
-    if (event.key !== STORE_KEY || state.viewMode === 'demo') return;
+    // The key is null when another tab clears the whole store.
+    if (event.key === CUSTOM_CASES_KEY || event.key === null) {
+      refreshCustomCases();
+      if (authorPanel) authorPanel.refresh();
+      // Only the lists change, so a half-written mark on the open case survives.
+      if (event.key !== null && findCase(state.activeCaseId)) {
+        renderCaseLibrary();
+        return;
+      }
+    }
+    if (![STORE_KEY, CUSTOM_CASES_KEY, null].includes(event.key)) return;
     state.progress = safeLoadProgress();
-    if (!getCaseById(state.progress.activeCaseId)) state.progress.activeCaseId = CASES[0].id;
+    // The tour keeps its own evidence on screen. The student record is current when it ends.
+    if (state.viewMode === 'demo') return;
+    if (!findCase(state.progress.activeCaseId)) state.progress.activeCaseId = CASES[0].id;
     state.activeCaseId = state.progress.activeCaseId;
     state.selectedSegmentId = null;
     state.selectedType = null;
@@ -394,10 +503,18 @@ function renderCaseList() {
   dom.caseList.scrollLeft = scrollLeft;
 }
 
-// The mobile case switcher is a native select built once from standing case metadata. It routes
+// The mobile case switcher is a native select built from standing case metadata, and refilled when
+// a custom case is added or deleted. It routes
 // through selectCase, so it stays in lockstep with the sidebar cards in every mode, including
 // demo mode, and its options never carry a fault count or an answer key.
 function buildMobileCaseSwitcher() {
+  fillMobileCaseSwitcher();
+  dom.mobileCaseSelect.addEventListener('change', () => {
+    if (dom.mobileCaseSelect.value !== state.activeCaseId) selectCase(dom.mobileCaseSelect.value);
+  });
+}
+
+function fillMobileCaseSwitcher() {
   clearChildren(dom.mobileCaseSelect);
   CASES.forEach((caseData, index) => {
     const option = document.createElement('option');
@@ -405,9 +522,7 @@ function buildMobileCaseSwitcher() {
     option.textContent = caseSwitcherLabel(caseData, index, CASES.length);
     dom.mobileCaseSelect.appendChild(option);
   });
-  dom.mobileCaseSelect.addEventListener('change', () => {
-    if (dom.mobileCaseSelect.value !== state.activeCaseId) selectCase(dom.mobileCaseSelect.value);
-  });
+  syncMobileCaseSwitcher();
 }
 
 // Keep the select pointing at the active case no matter which control changed it, so the bar and
@@ -426,17 +541,26 @@ function selectCase(caseId) {
     state.demo.note = '';
   }
   state.activeCaseId = caseId;
-  state.selectedSegmentId = null;
-  state.selectedType = null;
-  state.confidenceTouched = false;
-  state.finishPromptCaseId = null;
+  dom.linkProblem.hidden = true;
+  clearStepSelection();
   if (state.viewMode === 'student') {
     state.progress.activeCaseId = caseId;
     persistProgress();
   }
   renderAll();
+  showActiveCaseCard();
   dom.caseTitle.focus({ preventScroll: true });
   dom.caseTitle.scrollIntoView({ block: 'start' });
+}
+
+// The case folder scrolls on its own, and custom cases sit at its end. Only the folder moves here.
+function showActiveCaseCard() {
+  const card = dom.caseList.querySelector('[aria-current="true"]');
+  const sidebar = dom.caseList.closest('.case-sidebar');
+  const cardBox = card.getBoundingClientRect();
+  const sidebarBox = sidebar.getBoundingClientRect();
+  if (cardBox.bottom > sidebarBox.bottom) sidebar.scrollTop += cardBox.bottom - sidebarBox.bottom + 8;
+  else if (cardBox.top < sidebarBox.top) sidebar.scrollTop -= sidebarBox.top - cardBox.top + 8;
 }
 
 function renderCase() {
@@ -456,6 +580,7 @@ function renderCase() {
 }
 
 function renderSourcePacket(caseData) {
+  dom.sourcePacket.parentElement.hidden = caseData.sourcePacket.length === 0;
   clearChildren(dom.sourcePacket);
   for (const line of caseData.sourcePacket) {
     const paragraph = document.createElement('p');
@@ -547,6 +672,15 @@ function statusLabel(status) {
   }[status] || 'ungraded';
 }
 
+// Corrections and custom cases are typed by people, so they are only ever added as text.
+function appendNoteText(note, heading, detail, correction) {
+  [['strong', heading], ['span', detail], ['em', correction]].forEach(([tag, text]) => {
+    const part = document.createElement(tag);
+    part.textContent = text;
+    note.appendChild(part);
+  });
+}
+
 function renderSegments(caseData) {
   clearChildren(dom.segments);
   caseData.segments.forEach((segment) => {
@@ -599,13 +733,13 @@ function renderSegments(caseData) {
           ? outcome.typeIsPrimary ? 'Correct location and type.' : `Correct location. Accepted type, with ${outcome.expectedTypeName} as the primary label.`
           : `Correct location. Expected ${outcome.expectedTypeName}.`
         : 'This step is clean, so the mark is a false alarm.';
-      note.innerHTML = `<strong>${escapeHtml(type ? type.shortName : 'Unknown type')}</strong><span>${escapeHtml(verdict)}</span><em>${escapeHtml(annotation.correction || 'No correction written')}</em>`;
+      appendNoteText(note, type ? type.shortName : 'Unknown type', verdict, annotation.correction || 'No correction written');
       card.appendChild(note);
     }
     if (caseIsRevealed(caseData.id) && segment.fault && !annotation) {
       const missed = document.createElement('div');
       missed.className = 'missed-detail';
-      missed.innerHTML = `<strong>Seeded ${escapeHtml(errorTypeById(segment.fault.type).shortName)}</strong><span>${escapeHtml(segment.fault.explanation)}</span><em>${escapeHtml(segment.fault.correction)}</em>`;
+      appendNoteText(missed, `Seeded ${errorTypeById(segment.fault.type).shortName}`, segment.fault.explanation, segment.fault.correction);
       card.appendChild(missed);
     }
     dom.segments.appendChild(card);
@@ -986,7 +1120,8 @@ function renderFeedback() {
   card.append(title, detail);
   if (outcome.detectionCorrect) card.insertAdjacentHTML('beforeend', INK_TICK);
   if (outcome.conceptCheck) {
-    card.append(conceptChecklist(outcome.conceptCheck), referenceRepair(outcome.segment.fault.correction));
+    if (outcome.conceptCheck.totalCount) card.append(conceptChecklist(outcome.conceptCheck));
+    card.append(referenceRepair(outcome.segment.fault.correction));
   }
   dom.feedbackPanel.appendChild(card);
 }
@@ -1361,7 +1496,7 @@ function returnToStudentEvidence() {
   state.confidenceTouched = false;
   state.feedback = null;
   state.finishPromptCaseId = null;
-  state.activeCaseId = state.progress.activeCaseId || CASES[0].id;
+  state.activeCaseId = (findCase(state.progress.activeCaseId) || CASES[0]).id;
   renderAll();
   dom.demoButton.focus();
   announce('Returned to stored student evidence.');
@@ -1423,6 +1558,11 @@ function downloadReport(kind) {
     type = 'text/markdown;charset=utf-8';
     filename = names.markdown;
   }
+  downloadText(content, type, filename);
+  announce(`${filename} downloaded.`);
+}
+
+function downloadText(content, type, filename) {
   const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -1432,7 +1572,6 @@ function downloadReport(kind) {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  announce(`${filename} downloaded.`);
 }
 
 // A pending announcement timer is cleared before a new one is scheduled, so rapid successive
@@ -1464,7 +1603,7 @@ function registerServiceWorker() {
 }
 
 document.addEventListener('keydown', (event) => {
-  if (!event.altKey || event.ctrlKey || event.metaKey) return;
+  if (!event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
   const editable = event.target && event.target.closest
     ? event.target.closest('textarea, select, input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], [contenteditable="true"]')
     : null;

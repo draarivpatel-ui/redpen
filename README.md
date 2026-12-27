@@ -2,11 +2,21 @@
 
 [Live app](https://aariv.xyz/redpen/) · [Source](https://github.com/draarivpatel-ui/redpen) · [Demo video](https://youtu.be/drDDGq0CKDo)
 
+The demo video shows the student side. It was recorded before Author a case and Class insight were added.
+
 ## In the classroom
 
 For a ConstructEd 2026 warm-up, project **Quadratic answer audit** and ask students to work independently. Which step would they challenge? Ask for a repair and a confidence rating before revealing the answer. Then have pairs explain why a correct final answer can hide a broken calculation.
 
 Students can compare their own corrections with the reference repair and print the annotated worksheet. A teacher can use the error table to choose a follow-up exercise. The checklist counts rubric terms and leaves the judgment of a written explanation to the reader.
+
+### Author a case
+
+Under **For teachers**, **Author a case** turns any AI answer from your own unit into a warm-up. Give it a title, a subject, a prompt, and 3 to 10 steps. Mark the steps that hold an error and add the error type, an optional second type you would accept, a reference repair, and rubric terms. A case with no errors at all is valid too. Save it, then hand it out as a link or a `.json` file. There is no account and no server, because the link itself holds the case.
+
+### Class insight
+
+Students export a JSON report after they finish. **Class insight** reads those files together and shows, for each step, how many students flagged it, the catch rate or false-alarm rate, the mean confidence, and the overconfidence gap. It names the step to reteach tomorrow and exports a CSV or Markdown summary. **Load synthetic 24-student algebra cohort** shows the desk without any student files. That class is made up, and every view and export of it says "Synthetic sample class, not a real pilot".
 
 ## Why it matters
 
@@ -30,6 +40,8 @@ Redpen trains the missing skill directly. The student decides which steps deserv
 - Error-Catch Calibration scoring from detection F1 gating error type accuracy and confidence calibration, pooled across revealed cases, plus per-case result summaries and a longitudinal score change across completed cases
 - Signed calibration feedback after five graded marks, naming overconfidence, underconfidence, or good calibration in plain language
 - An optional local student code that appears in exported filenames and reports, sanitized for filename and spreadsheet safety
+- Teacher-written cases that run on the same scoring engine, with local storage, multi-tab sync, `.json` files, and `#case=` links
+- A class desk that combines student reports in one browser tab, with a step table, a reteach pick, and CSV and Markdown summaries
 - Classroom-ready CSV exports with per-case scores, recall, false alarms, and missed-fault rows for revealed cases only
 - Explicit confidence selection from 50 to 100 before any grade is submitted, enforced in the scoring engine and storage normalization so legacy or edited values below 50 clamp to the floor
 - A blind-spot radar chart plus an accessible evidence table, with blind spots requiring at least three seeded faults
@@ -38,7 +50,7 @@ Redpen trains the missing skill directly. The student decides which steps deserv
 - Dark and light themes that follow the OS color scheme until manually toggled
 - Multi-tab storage sync so two open tabs never overwrite each other
 - Keyboard-first interaction with skip links, visible focus, native controls, arrow movement through steps, and shortcuts for error types
-- A compact native case switcher at the top of the phone layout, so all ten cases stay one tap away without scrolling past the worksheet, with option labels that never reveal a fault count
+- A compact native case switcher at the top of the phone layout, so every case stays one tap away without scrolling past the worksheet, with option labels that never reveal a fault count
 - Offline service-worker caching when served over HTTPS or localhost, with the stored copy served whenever the origin errors, stalls, or is unreachable
 - A classic-script fallback for direct `file://` opening where ES modules are blocked
 - Strict local Content Security Policy for scripts, with no inline executable bootstrap code
@@ -72,10 +84,11 @@ npm run verify:browser
 
 Run the tests with Node 20 or newer. Browser verification uses Chrome for macOS in a temporary profile with downloads disabled.
 
-- The Node suite passes 238 tests.
-- The static check verifies the generated fallback, 25 JavaScript files and 15 runtime files, including local references, cache versions, manifest and icons.
-- Headless Chrome passes 750 browser assertions across 8 configurations. Desktop (1440x900) and mobile (390x844 at 2x) run the full grading flow over HTTP and `file://`. Layout checks cover 1280x800, 1366x768, 1024x900 and 768x900.
-- The browser checks neutral steps in every case, locked feedback, hidden totals in reports, keyboard navigation, the mobile case switcher, Escape to clear a selection, contrast in both themes, reduced motion, print styles, the guided tour and offline replay against unavailable and stalled origins. Six matching pairs of [screenshots](verification/) are compared byte for byte. The 1280x800 first view brings the total to 13 PNGs.
+- The Node suite passes 280 tests.
+- The static check verifies the generated fallback, 32 JavaScript files and 20 runtime files, including local references, cache versions, manifest and icons.
+- Headless Chrome passes 901 browser assertions across 11 configurations. Desktop (1440x900) and mobile (390x844 at 2x) run the full grading flow over HTTP and `file://`. Layout checks cover 1280x800, 1366x768, 1024x900 and 768x900. The teacher tools run at 1280x800 and 390x844 over HTTP and at 1280x800 over `file://`.
+- The teacher checks write, save, share, grade, export, import and delete a custom case, open and reject case links, sync two tabs, and build a class from both the synthetic cohort and a student report the app exported. They measure contrast in both themes, dialog overflow, and 44px touch targets on the phone.
+- The browser checks neutral steps in every case, locked feedback, hidden totals in reports, keyboard navigation, the mobile case switcher, Escape to clear a selection, contrast in both themes, reduced motion, print styles, the guided tour and offline replay against unavailable and stalled origins. Six matching pairs of [screenshots](verification/) are compared byte for byte. The 1280x800 first view and four views of the teacher tools bring the total to 17 PNGs.
 
 ## How the score works
 
@@ -85,11 +98,23 @@ Run the tests with Node 20 or newer. Browser verification uses Chrome for macOS 
 | Error type accuracy | 30 percent, inside the F1 gate | Whether the type was the primary label or an accepted second label. |
 | Confidence calibration | 20 percent, inside the F1 gate | One minus the mean squared gap between confidence and outcome over the marked steps. |
 
-The whole score is multiplied by detection F1 and then by an anti-spam multiplier of 1 / (1 + false-alarm rate), where the false-alarm rate is false alarms divided by clean steps. False alarms lower precision, lower F1, and shrink the anti-spam multiplier; missed faults lower recall and so lower F1. Marks that catch nothing earn nothing because F1 is zero. An exhaustive regression test covers all 10 cases and proves that marking every step with any single error type at any valid confidence scores strictly below catching even one fault cleanly. The closest measured margin is on the statistics and computer science cases, where the best mark-all attack scores 31.8 against 40.0 for one careful catch. Across all nine faulty cases pooled, the best mark-all portfolio scores 23.7 against 50.0 for one careful catch per case.
+The whole score is multiplied by detection F1 and then by an anti-spam multiplier of 1 / (1 + false-alarm rate), where the false-alarm rate is false alarms divided by clean steps. False alarms lower precision, lower F1, and shrink the anti-spam multiplier; missed faults lower recall and so lower F1. Marks that catch nothing earn nothing because F1 is zero. An exhaustive regression test covers all 10 built-in cases and proves that marking every step with any single error type at any valid confidence scores strictly below catching even one fault cleanly. The closest measured margin is on the statistics and computer science cases, where the best mark-all attack scores 31.8 against 40.0 for one careful catch. Across all nine faulty cases pooled, the best mark-all portfolio scores 23.7 against 50.0 for one careful catch per case.
+
+That proof covers the built-in library. A custom case uses the same formula, but a teacher chooses how many steps are wrong, and marking everything pays better as that share grows. Redpen therefore refuses a case where every step is wrong.
 
 A case with no seeded fault has no F1. It is scored on the share of steps left unmarked, so finishing it without marks earns 100 percent and each false alarm lowers the score. In a pooled score a clean case counts only through its false alarms.
 
 The written correction is not an input. The Key Concept Checklist is a word search, and keyword overlap cannot judge whether an explanation is correct. A wrong repair can match every term and a good paraphrase can match none. Regression tests hold the score fixed while the correction text changes from right to wrong to nonsense.
+
+## How the class numbers work
+
+Every class rate divides by the students who finished the case. An unfinished pass is counted beside the table. Catch rate applies to steps with a seeded error and false-alarm rate to correct steps. Mean confidence covers the students who flagged the step.
+
+The overconfidence gap is mean confidence minus the share of those marks that were right, the same measure students see. On a step with a seeded error every flag is right, so the gap is zero or under. On a correct step every flag is wrong, so the gap is the full confidence. The class total pools every mark.
+
+The step to reteach is the one the most students judged wrongly, by missing an error or by flagging correct work. Wrong error types break a tie, then the earlier step.
+
+The class desk takes only the marks from a report. Which steps are wrong comes from the case library in the teacher's browser. One student code counts once, with the newest report winning, and a Show me tour export is refused.
 
 ## Classroom Pilot Evaluation Plan
 
@@ -113,9 +138,11 @@ This is a plan. No pilot has been run, and Redpen claims no classroom result.
 
 ## Privacy and evidence model
 
-Annotations are stored only in the browser's local storage. Reports are generated as local downloads. Nothing is transmitted by the app. Resetting local evidence removes the annotations stored in that browser.
+Annotations and custom cases are stored only in the browser's local storage. Reports are generated as local downloads. Nothing is transmitted by the app. Resetting local evidence removes the annotations stored in that browser and keeps custom cases, which are deleted one at a time with their marks. Class reports stay in the open tab and are never stored.
 
-The number and types of seeded faults in a case stay hidden until the student finishes it and the answers are revealed. Until then the case list and the case results report how many faults were caught without the total. Recall, false-alarm avoidance, the blind-spot radar, and the error type table count revealed cases only, so the seeded total and type mix of a case still in progress reach neither the dashboard nor an export. A catch made in a case still in progress is listed without a total, and the marks waiting there are counted separately until the case is revealed, in the table and in the JSON report. The JSON report counts faults caught, false alarms, and wrong type marks in revealed cases. Precision, type accuracy, rubric term counts, and confidence calibration are pooled across annotated and finished cases. The overall calibration score is measured from revealed cases only. Before a reveal it is not measured, and the score of a case still in progress stays hidden, because even a numeric running score could be solved for the seeded fault count or clean step count.
+A `#case=` link holds the whole case, including its answers, in encoded form. The part after `#` is not sent to the web server. It is not encrypted, so a determined student could decode it, and a case file can be read as plain text. Links and files suit practice rather than graded tests. A link over 8,000 characters is not offered, and the case file is used instead. A damaged link or file is refused whole.
+
+The number and types of seeded faults in a case stay hidden in the student view until the student finishes it and the answers are revealed. Class insight is a teacher view and shows the answer key of the chosen case, as the panel says. Until then the case list and the case results report how many faults were caught without the total. Recall, false-alarm avoidance, the blind-spot radar, and the error type table count revealed cases only, so the seeded total and type mix of a case still in progress reach neither the dashboard nor an export. A catch made in a case still in progress is listed without a total, and the marks waiting there are counted separately until the case is revealed, in the table and in the JSON report. The JSON report counts faults caught, false alarms, and wrong type marks in revealed cases. Precision, type accuracy, rubric term counts, and confidence calibration are pooled across annotated and finished cases. The overall calibration score is measured from revealed cases only. Before a reveal it is not measured, and the score of a case still in progress stays hidden, because even a numeric running score could be solved for the seeded fault count or clean step count.
 
 Finishing a case always asks for confirmation first, because it locks the case and reveals its answers. When the case has no marks the confirmation records the verdict that every step is correct, which is perfect for a case with no seeded fault and scores zero for any other case. The question reads the same for every case, so it gives nothing away. Feedback for a locked annotation is recomputed from the stored annotation, so its checklist and reference repair are still shown after a reload.
 
@@ -139,6 +166,11 @@ src/taxonomy.js            shared error taxonomy
 src/correction.js          unscored key concept checklist
 src/scoring.js             case and portfolio calibration scoring
 src/radar.js               radar geometry and blind-spot summaries
+src/custom-cases.js        custom case rules, files, links, and saved library
+src/class-insight.js       class totals, reteach pick, and synthetic cohort
+src/author-panel.js        Author a case dialog
+src/class-panel.js         Class insight dialog
+src/panel-dom.js           text-only element builder for the dialogs
 src/storage.js             local evidence normalization and persistence
 src/exporters.js           JSON, CSV, and Markdown report generation
 src/demo.js                deterministic Show me tour script
@@ -153,7 +185,7 @@ tests/                     deterministic Node test suite
 
 ## Content honesty
 
-The practice answers are synthetic teaching artifacts. They are designed to look plausible, and most contain known faults. Every step is judged on its own against the problem and the source packet. Redpen does not claim classroom piloting, human usability study results, or institutional adoption. The checklist is a deterministic word search, not a live AI grading service and not a measure of understanding.
+The practice answers are synthetic teaching artifacts. They are designed to look plausible, and most contain known faults. Every step is judged on its own against the problem and the source packet. The sample class is synthetic and labeled as such. Redpen does not claim classroom piloting, human usability study results, or institutional adoption. The checklist is a deterministic word search, not a live AI grading service and not a measure of understanding.
 
 AI coding assistants contributed substantially to the design, code, practice cases, reference repairs, tests and documentation. Scoring runs locally without an AI service.
 

@@ -79,16 +79,16 @@ export function latestLockedAnnotation(caseData, annotations) {
   return latest;
 }
 
-function round1(value) {
+export function round1(value) {
   return Math.round(value * 10) / 10;
 }
 
-function ratio(numerator, denominator) {
+export function ratio(numerator, denominator) {
   return denominator > 0 ? numerator / denominator : 0;
 }
 
 // A share is null when nothing has been counted for it yet, which reads as not measured.
-function percentOrNull(numerator, denominator) {
+export function percentOrNull(numerator, denominator) {
   return denominator > 0 ? round1((numerator / denominator) * 100) : null;
 }
 

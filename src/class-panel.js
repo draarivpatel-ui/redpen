@@ -1,0 +1,148 @@
+import { buildNode, bindPanel, keepMathTogether } from './panel-dom.js';
+import { CLASS_LIMITS, SYNTHETIC_CLASS_LABEL, buildClassCsv, buildClassMarkdown, classCases, classFileNames, gapLabel, mergeStudentReports, parseStudentReport, percentLabel, reteachHeadline, reteachReason, summarizeClass, syntheticClassReports } from './class-insight.js';
+import { countLabel } from './scoring.js';
+
+// The Class insight dialog. Reports live in memory only, so closing the tab forgets the class.
+//   host.cases()   every case this browser knows, built in and custom
+//   host.download(content, type, name)
+export function createClassPanel(dialog, opener, host) {
+  const find = (id) => dialog.querySelector(`#${id}`);
+  const status = find('class-status');
+  const problems = find('class-problems');
+  const results = find('class-results');
+  const picker = find('class-case');
+  const badge = find('class-badge');
+  let reports = [];
+  let synthetic = false;
+  let summary = null;
+
+  function setProblems(messages) {
+    problems.replaceChildren(...messages.map((message) => buildNode('li', { text: message })));
+  }
+
+  function figure(label, value) {
+    return buildNode('div', {}, [buildNode('dt', { text: label }), buildNode('dd', { text: value })]);
+  }
+
+  function rateCell(label, value, tone) {
+    const cell = buildNode('td', { role: 'cell', 'data-label': label }, [buildNode('span', { text: percentLabel(value) })]);
+    if (value !== null) {
+      const bar = buildNode('span', { className: `rate-bar rate-${tone}`, 'aria-hidden': 'true' }, [buildNode('span')]);
+      bar.firstChild.style.width = `${value}%`;
+      cell.append(bar);
+    }
+    return cell;
+  }
+
+  function stepRow(step) {
+    const textCell = (label, text) => buildNode('td', { role: 'cell', 'data-label': label, text });
+    return buildNode('tr', { role: 'row', className: step === summary.reteach ? 'reteach-row' : '' }, [
+      buildNode('th', { scope: 'row', role: 'rowheader' }, [
+        buildNode('span', { className: 'class-step', text: step.label }),
+        buildNode('span', { className: 'class-step-text', text: keepMathTogether(step.text) }),
+        buildNode('span', { className: 'class-step-key', text: step.faulty ? `Seeded error, ${step.typeName}` : 'Correct step' })
+      ]),
+      textCell('Flagged', `${step.flagged} of ${summary.students}`),
+      rateCell('Catch rate', step.catchRate, 'catch'),
+      rateCell('False-alarm rate', step.falseAlarmRate, 'alarm'),
+      textCell('Mean confidence', percentLabel(step.meanConfidence)),
+      textCell('Overconfidence gap', gapLabel(step.gap))
+    ]);
+  }
+
+  function render() {
+    const available = classCases(host.cases(), reports);
+    badge.hidden = !synthetic;
+    results.hidden = available.length === 0;
+    find('class-clear').disabled = reports.length === 0;
+    if (!available.length) {
+      summary = null;
+      return;
+    }
+    const chosen = available.find((caseData) => caseData.id === picker.value) || available[0];
+    picker.replaceChildren(...available.map((caseData) => buildNode('option', { value: caseData.id, text: caseData.title })));
+    picker.value = chosen.id;
+    summary = summarizeClass(chosen, reports);
+    find('class-reteach-heading').textContent = reteachHeadline(summary);
+    const { reteach } = summary;
+    find('class-reteach-body').replaceChildren(...[
+      buildNode('p', { text: reteachReason(summary) }),
+      reteach && buildNode('blockquote', { className: 'selected-evidence', text: keepMathTogether(reteach.text) }),
+      reteach?.repair && buildNode('p', { className: 'class-repair', text: reteach.repair })
+    ].filter(Boolean));
+    find('class-figures').replaceChildren(
+      figure('Students finished', String(summary.students)),
+      figure('Catch rate', percentLabel(summary.catchRate)),
+      figure('False-alarm rate', percentLabel(summary.falseAlarmRate)),
+      figure('Mean confidence', percentLabel(summary.meanConfidence)),
+      figure('Overconfidence gap', gapLabel(summary.gap))
+    );
+    find('class-table-body').replaceChildren(...summary.steps.map(stepRow));
+    const waiting = find('class-unfinished');
+    waiting.hidden = summary.unfinished === 0;
+    waiting.textContent = `${countLabel(summary.unfinished, 'student has', 'students have')} started this case without finishing it. Those marks are not counted.`;
+  }
+
+  async function addFiles(files) {
+    const accepted = [];
+    const messages = [];
+    for (const file of files) {
+      const parsed = file.size > CLASS_LIMITS.reportBytes
+        ? { ok: false, message: 'The file is too large to be a Redpen report.' }
+        : parseStudentReport(await file.text().catch(() => ''), host.cases());
+      if (!parsed.ok) {
+        messages.push(`${file.name} was skipped. ${parsed.message}`);
+        continue;
+      }
+      accepted.push(parsed.report);
+      if (parsed.report.unknownCases) {
+        messages.push(`${file.name} also covers ${countLabel(parsed.report.unknownCases, 'custom case', 'custom cases')} not saved in this browser. Import the case file to include it.`);
+      }
+    }
+    if (accepted.length) {
+      // Real reports never join the made-up class.
+      const merged = mergeStudentReports(synthetic ? [] : reports, accepted);
+      reports = merged.reports;
+      synthetic = false;
+      if (merged.repeated) messages.push(`${countLabel(merged.repeated, 'report repeats', 'reports repeat')} a student already in the class. The newer one counts.`);
+      if (merged.overLimit) messages.push(`A class holds up to ${CLASS_LIMITS.reports} students, so ${countLabel(merged.overLimit, 'report was', 'reports were')} left out.`);
+    }
+    setProblems(messages);
+    status.textContent = accepted.length ? `The class has ${countLabel(reports.length, 'student', 'students')}.` : 'No report was added.';
+    render();
+  }
+
+  find('class-files').addEventListener('change', async (event) => {
+    const input = event.currentTarget;
+    const files = Array.from(input.files);
+    if (files.length) await addFiles(files);
+    input.value = '';
+  });
+  find('class-sample').addEventListener('click', () => {
+    reports = syntheticClassReports().map((text) => parseStudentReport(text, host.cases()).report);
+    synthetic = true;
+    setProblems([]);
+    status.textContent = `${reports.length} invented students loaded.`;
+    render();
+  });
+  find('class-clear').addEventListener('click', () => {
+    reports = [];
+    synthetic = false;
+    setProblems([]);
+    status.textContent = 'Class cleared.';
+    render();
+    find('class-files').focus();
+  });
+  picker.addEventListener('change', render);
+  const exportSummary = (kind) => {
+    const now = new Date().toISOString();
+    const name = classFileNames(summary, synthetic, now.slice(0, 10))[kind];
+    if (kind === 'csv') host.download(buildClassCsv(summary, { synthetic }), 'text/csv;charset=utf-8', name);
+    else host.download(buildClassMarkdown(summary, { synthetic, generatedAt: now }), 'text/markdown;charset=utf-8', name);
+    status.textContent = `${name} downloaded.`;
+  };
+  find('class-csv').addEventListener('click', () => exportSummary('csv'));
+  find('class-markdown').addEventListener('click', () => exportSummary('markdown'));
+  badge.textContent = SYNTHETIC_CLASS_LABEL;
+  bindPanel(dialog, opener, render);
+}

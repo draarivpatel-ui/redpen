@@ -2,15 +2,23 @@ import { evaluatePortfolio, evaluateCaseAttempt, annotationOutcome, blindSpotCau
 import { rubricTermsLabel } from './correction.js';
 import { errorTypeById } from './taxonomy.js';
 
+// A leading apostrophe makes a spreadsheet read the cell as text. The full-width forms are covered
+// because some spreadsheets treat them as the plain sign.
+export function neutralizeFormula(value) {
+  const text = value === null || value === undefined ? '' : String(value);
+  return /^\s*[=+\-@\uff1d\uff0b\uff0d\uff20]/.test(text) || /^[\t\r\n]/.test(text) ? `'${text}` : text;
+}
+
 export function escapeCsvCell(value) {
-  let text = value === null || value === undefined ? '' : String(value);
-  if (/^\s*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) text = `'${text}`;
+  let text = neutralizeFormula(value);
   if (/[",\n\r]/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
   return text;
 }
 
-function escapeMarkdownCell(value) {
-  return String(value === null || value === undefined ? '' : value).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+// Case titles can come from a shared link, so characters that could close a table cell, open a tag,
+// or build a link are escaped along with the pipe.
+export function escapeMarkdownCell(value) {
+  return String(value === null || value === undefined ? '' : value).replace(/[\\|<>`[\]]/g, '\\$&').replace(/\s+/g, ' ').trim();
 }
 
 // A rate is null while there is nothing to measure it on, or while its answer key is hidden.

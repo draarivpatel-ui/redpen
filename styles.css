@@ -1952,6 +1952,509 @@ tbody th {
   background: var(--surface);
 }
 
+/* Teacher tools */
+.teacher-panel {
+  display: grid;
+  gap: 0.5rem;
+  border-color: var(--rule);
+  padding: 0.85rem 0.95rem 0.95rem;
+  background: var(--surface);
+}
+
+.teacher-panel h2 {
+  margin-bottom: 0.1rem;
+  font-size: 1.14rem;
+}
+
+.link-problem {
+  margin-bottom: 0.8rem;
+  border-left: 3px solid var(--pen);
+  padding: 0.6rem 0.8rem;
+  background: var(--pen-wash);
+  color: var(--ink);
+}
+
+.link-problem[hidden],
+.source-details[hidden],
+.author-fault[hidden] {
+  display: none;
+}
+
+.case-head h2,
+.case-prompt,
+.case-card strong,
+.case-card-meta,
+.case-result-card strong,
+.selected-evidence,
+.expert-repair p,
+.concept-checklist li,
+.trajectory-panel,
+.recommendation p {
+  overflow-wrap: anywhere;
+}
+
+.case-prompt,
+.segment-text,
+.missed-detail em,
+.selected-evidence,
+.expert-repair p {
+  white-space: pre-line;
+}
+
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+.teacher-dialog {
+  width: min(64rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: hidden auto;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  padding: 0 1.4rem 1.4rem;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+}
+
+.teacher-dialog::backdrop {
+  background: rgba(20, 26, 23, 0.72);
+}
+
+.dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0 -1.4rem 1rem;
+  border-bottom: 3px solid var(--pen);
+  padding: 0.75rem 1.4rem;
+  background: var(--surface);
+}
+
+.dialog-head h2 {
+  margin: 0;
+  font-size: 1.6rem;
+}
+
+.teacher-dialog :is(button, input, select, textarea, summary) {
+  min-height: 2.75rem;
+  scroll-margin: 5.5rem 1rem;
+}
+
+.author-grid,
+.author-fault {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.author-wide {
+  grid-column: 1 / -1;
+}
+
+.author-field {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.author-field label,
+.author-step legend {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.author-field :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--corner);
+  padding: 0.45rem 0.6rem;
+  background-color: var(--surface-strong);
+  color: var(--ink);
+}
+
+/* What a teacher writes is printed on the sheet, so it is set in ink rather than in red. */
+.author-field textarea {
+  height: auto;
+  min-height: 4.2rem;
+  background-image: none;
+  font-size: 1rem;
+  font-style: normal;
+  line-height: 1.45;
+}
+
+.author-field select option {
+  background-color: var(--surface-strong);
+  color: var(--ink);
+}
+
+.author-field [aria-invalid='true'],
+.author-check [aria-invalid='true'] {
+  border-color: var(--pen-text);
+  outline: 2px solid var(--pen-text);
+}
+
+.author-field [aria-invalid='true']:focus-visible,
+.author-check [aria-invalid='true']:focus-visible {
+  outline: 3px solid var(--focus);
+}
+
+.file-field input {
+  padding-block: 0.3rem;
+}
+
+.file-field input::file-selector-button {
+  min-height: 1.9rem;
+  margin-right: 0.7rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--corner);
+  padding: 0.1rem 0.7rem;
+  background: var(--surface-muted);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#author-form {
+  display: grid;
+  justify-items: start;
+  gap: 0.9rem;
+  margin-bottom: 1.2rem;
+}
+
+.author-grid,
+#author-steps,
+.author-step {
+  width: 100%;
+  min-width: 0;
+}
+
+#author-steps {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.author-step {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--rule-strong);
+  padding: 0.5rem 0 0;
+}
+
+.author-step legend {
+  padding: 0 0.6rem 0 0;
+  font-family: var(--serif);
+  font-size: 1.05rem;
+}
+
+.author-step-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.author-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.teacher-dialog .author-check input {
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--pen);
+}
+
+.author-fault {
+  border-left: 3px solid var(--pen);
+  padding-left: 0.9rem;
+}
+
+.author-note {
+  max-width: 72ch;
+  margin-bottom: 0;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+
+.author-errors,
+.class-problems {
+  margin: 0;
+  padding-left: 1.2rem;
+  color: var(--pen-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.author-errors:empty,
+.class-problems:empty,
+.panel-status:empty {
+  display: none;
+}
+
+.panel-status {
+  margin: 0.8rem 0 0;
+  border-left: 3px solid var(--confirm);
+  padding: 0.55rem 0.8rem;
+  background: var(--confirm-wash);
+  overflow-wrap: anywhere;
+}
+
+/* The author form is long, so its last message stays in view. */
+#author-status {
+  position: sticky;
+  bottom: -1.4rem;
+  background: var(--sticky);
+}
+
+.author-saved {
+  margin-bottom: 1.4rem;
+}
+
+.author-saved ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.saved-case {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+  border-top: 1px solid var(--rule);
+  padding: 0.7rem 0;
+  overflow-wrap: anywhere;
+}
+
+.saved-case p {
+  margin: 0;
+}
+
+.saved-case > strong {
+  font-family: var(--serif);
+  font-size: 1.1rem;
+}
+
+.saved-case-meta {
+  color: var(--ink-soft);
+  font-size: 0.86rem;
+}
+
+.class-sources {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin-bottom: 0.7rem;
+}
+
+.class-sources .file-field {
+  flex: 1 1 18rem;
+}
+
+.class-badge {
+  margin: 0.9rem 0 0;
+  border: 2px solid var(--warning-text);
+  padding: 0.6rem 0.8rem;
+  background: var(--warning-wash);
+  color: var(--warning-text);
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.class-badge[hidden] {
+  display: none;
+}
+
+#class-results {
+  margin-top: 1rem;
+}
+
+.class-case-field {
+  max-width: 30rem;
+}
+
+.class-reteach {
+  margin: 1.1rem 0;
+}
+
+.class-reteach h3 {
+  margin-bottom: 0.4rem;
+  color: var(--pen-text);
+  font-size: 1.6rem;
+}
+
+.class-reteach p {
+  max-width: 72ch;
+  margin: 0 0 0.6rem;
+  overflow-wrap: anywhere;
+}
+
+.class-reteach .selected-evidence {
+  max-width: 72ch;
+  margin-bottom: 0.6rem;
+}
+
+.class-repair {
+  color: var(--pen-text);
+  font-family: var(--serif);
+  font-style: italic;
+}
+
+.class-figures {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0 0 1.3rem;
+  border: 1px solid var(--rule-strong);
+  background: var(--rule-strong);
+}
+
+.class-figures > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.3rem;
+  padding: 0.65rem 0.7rem;
+  background: var(--surface);
+}
+
+.class-figures dt {
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+}
+
+.class-figures dd {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.class-table {
+  font-size: 0.92rem;
+}
+
+.class-table tbody th {
+  width: 42%;
+}
+
+.class-table th span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.class-step-text {
+  font-family: var(--serif);
+  font-weight: 400;
+}
+
+.class-step-key {
+  margin-top: 0.15rem;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.reteach-row {
+  background: var(--pen-wash);
+}
+
+.rate-bar {
+  display: block;
+  height: 0.5rem;
+  margin-top: 0.3rem;
+  border: 1px solid var(--rule-strong);
+  background: var(--surface-strong);
+}
+
+.rate-bar span {
+  display: block;
+  height: 100%;
+}
+
+.rate-catch span {
+  background: var(--confirm);
+}
+
+.rate-alarm span {
+  background: var(--pen);
+}
+
+.teacher-dialog .score-method {
+  margin-top: 0.8rem;
+}
+
+@media screen and (max-width: 640px) {
+  .teacher-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border: 0;
+    padding: 0 0.9rem 1rem;
+  }
+
+  .dialog-head {
+    margin-inline: -0.9rem;
+    padding-inline: 0.9rem;
+  }
+
+  .author-grid,
+  .author-fault {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .class-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .class-figures > div:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .class-table tbody th {
+    width: auto;
+  }
+
+  .class-table .reteach-row {
+    border-color: var(--pen);
+    background: var(--pen-wash);
+  }
+
+  .class-sources .button {
+    width: 100%;
+  }
+
+  #author-status {
+    bottom: -1rem;
+  }
+
+  .saved-case .form-actions .button {
+    flex: 1 1 40%;
+    width: auto;
+  }
+}
+
 /* The compact case switcher is a phone affordance only. On wider screens the case folder beside
    the sheet already keeps every case one click away, so the bar stays out of the desk layout. */
 .mobile-case-bar {
@@ -2456,7 +2959,7 @@ tbody th {
     margin: 14mm;
   }
 
-  .app-header, .case-sidebar, .grader-panel, .app-footer, .skip-link,
+  .app-header, .case-sidebar, .grader-panel, .app-footer, .skip-link, .teacher-dialog, .link-problem,
   .finish-confirm, .demo-banner, .score-method:not([open]),
   #finish-case, #print-worksheet, .recommendation button, .case-workspace::before {
     display: none !important;

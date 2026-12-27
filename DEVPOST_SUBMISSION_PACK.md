@@ -2,6 +2,8 @@
 
 [Live app](https://aariv.xyz/redpen/) · [Source](https://github.com/draarivpatel-ui/redpen) · [Demo video](https://youtu.be/drDDGq0CKDo)
 
+The demo video shows the student side. It was recorded before Author a case and Class insight were added.
+
 ## Project name
 
 Redpen
@@ -42,9 +44,14 @@ Over a set of cases the student receives an Error-Catch Calibration score. The d
 
 The app includes 10 practice cases with 68 segments spanning algebra, physics, chemistry, calculus, statistics, probability, writing, computer science, and geometry. They hold 27 seeded faults in total, spread unevenly so a student cannot count down to an expected number.
 
+Teachers get two tools of their own.
+
+- **Author a case** builds a custom warm-up in the browser from 3 to 10 steps, with or without seeded errors. The teacher shares it as one link or a `.json` file, with no account and no server. It runs on the same scoring engine as the built-in library, and the student view never shows how many errors it holds before the reveal.
+- **Class insight** combines the JSON reports students export. For each step it shows how many students flagged it, the catch rate or false-alarm rate, mean confidence, and the overconfidence gap, then names the step to reteach tomorrow. A sample cohort of 24 invented students shows the desk working. It is labeled "Synthetic sample class, not a real pilot" on screen and in every export.
+
 ## Why it fits ConstructEd
 
-A teacher can project the quadratic case, let students mark it independently, and then ask pairs to defend one correction and one step they left alone. A correct final answer makes this a useful test of whether students checked the reasoning. The teacher can use the printable worksheet and the error table to plan the next lesson.
+A teacher can project the quadratic case, let students mark it independently, and then ask pairs to defend one correction and one step they left alone. A correct final answer makes this a useful test of whether students checked the reasoning. The teacher can use the printable worksheet and the error table to plan the next lesson. With Author a case the same routine works on an answer from this week's unit, and Class insight turns the exported reports into one step to reteach.
 
 The writing cases extend the same verification habits beyond calculation. Students practice catching invented or misattributed evidence and unsupported argumentative jumps.
 
@@ -52,7 +59,9 @@ The writing cases extend the same verification habits beyond calculation. Studen
 
 Redpen is a zero-dependency offline web application built with HTML, CSS, and vanilla JavaScript ES modules. It can be opened directly as a local file or served as a static site. It uses no external runtime service, no analytics, no CDN, and no network API.
 
-The scoring engine is deterministic. Case data defines each seeded fault, its primary type, any second type a careful grader could defend, a reference correction, an explanation, and a list of key terms. The app calculates precision, recall, type accuracy, confidence calibration, false alarm rate, and blind spots. Portfolio rates are pooled across annotated or finished cases using their natural denominators rather than hidden case averages. Recall and false-alarm avoidance are pooled across revealed cases only, because their denominators come from the answer key of a case, which stays hidden until the case is revealed. A finished grading pass counts even when the student honestly marks nothing. The overall calibration score is measured from revealed cases only and stays unmeasured until the first reveal, because a numeric running value could be solved for hidden answer-key counts. It combines detection F1 at 50 percent as a gate on the whole score, with error type accuracy at 30 percent and confidence calibration at 20 percent inside that gate. An anti-spam multiplier of 1 / (1 + false-alarm rate) scales the gate down as false alarms rise, so marking every step cannot outscore catching even one fault cleanly. An exhaustive regression test covers all 10 cases across every error type and confidence level: the closest measured margin is 31.8 for the best mark-all attack against 40.0 for one careful catch on the statistics and computer science cases, and the pooled portfolio margin is 23.7 against 50.0. Confidence is clamped to the 50-100 domain in both the scoring engine and storage normalization, so legacy or hand-edited values below 50 cannot reach scoring. A fully correct case is scored on restraint, so finishing it without marks is a perfect result. Correction text never enters the score.
+The scoring engine is deterministic. Case data defines each seeded fault, its primary type, any second type a careful grader could defend, a reference correction, an explanation, and a list of key terms. The app calculates precision, recall, type accuracy, confidence calibration, false alarm rate, and blind spots. Portfolio rates are pooled across annotated or finished cases using their natural denominators rather than hidden case averages. Recall and false-alarm avoidance are pooled across revealed cases only, because their denominators come from the answer key of a case, which stays hidden until the case is revealed. A finished grading pass counts even when the student honestly marks nothing. The overall calibration score is measured from revealed cases only and stays unmeasured until the first reveal, because a numeric running value could be solved for hidden answer-key counts. It combines detection F1 at 50 percent as a gate on the whole score, with error type accuracy at 30 percent and confidence calibration at 20 percent inside that gate. An anti-spam multiplier of 1 / (1 + false-alarm rate) scales the gate down as false alarms rise, so marking every step cannot outscore catching even one fault cleanly. An exhaustive regression test covers all 10 built-in cases across every error type and confidence level: the closest measured margin is 31.8 for the best mark-all attack against 40.0 for one careful catch on the statistics and computer science cases, and the pooled portfolio margin is 23.7 against 50.0. Confidence is clamped to the 50-100 domain in both the scoring engine and storage normalization, so legacy or hand-edited values below 50 cannot reach scoring. A fully correct case is scored on restraint, so finishing it without marks is a perfect result. Correction text never enters the score.
+
+A custom case link stores the case after the `#`, which browsers do not send to the server. The case gets an id from its own content, so reports from different students line up and a changed answer key starts fresh. Files, links, and saved cases all pass one strict validator, and everything a person typed is added to the page as text. The link is encoded and not encrypted, and the app tells the teacher so.
 
 The interface includes dark and light themes, keyboard access, local JSON, CSV, and Markdown exports, a service worker for offline use over HTTPS or localhost, and a Show me tour with a Catch first error preview. The tour uses the same scoring path as student work and intentionally includes one false alarm so judges can see that the system measures more than perfect detection.
 
@@ -70,7 +79,7 @@ A third challenge was offline reliability. The app needed to work as a static ar
 
 ## Accomplishments
 
-The prototype contains a complete end-to-end learning loop rather than a static mockup. A student can select cases, annotate exact steps, receive feedback, finish a case, reveal missed faults, inspect blind spots, follow a practice recommendation, reset local evidence, and export reports.
+The prototype contains a complete end-to-end learning loop rather than a static mockup. A student can select cases, annotate exact steps, receive feedback, finish a case, reveal missed faults, inspect blind spots, follow a practice recommendation, reset local evidence, and export reports. A teacher can write a case, share it, and read the class results without leaving the page.
 
 The app is also built as a durable artifact. It has deterministic tests, static checks, offline caching, keyboard support, responsive layouts, and no external service dependency.
 
@@ -102,24 +111,26 @@ This is a plan. No pilot has been run, and Redpen claims no classroom result.
 
 ## What is next
 
-The pilot above comes first. A future version could add teacher-authored case creation, importable classroom case packs, spaced repetition for weak error types, richer natural-language correction review, and anonymized opt-in classroom analytics. Those features would need their own privacy design and human evaluation before any real classroom claim could be made.
+The pilot above comes first. A future version could add packs of several cases in one file, spaced repetition for weak error types, and richer natural-language correction review. Those features would need their own privacy design and human evaluation before any real classroom claim could be made.
 
 ## Technical proof points for judges
 
 - Runs offline as a static web app.
 - Uses zero runtime dependencies.
 - Uses a strict local Content Security Policy for scripts.
-- Stores annotations only in browser local storage.
+- Stores annotations and custom cases only in browser local storage, and keeps class reports in the open tab.
+- Lets a teacher write a case and share it as a link or a file with no backend.
+- Combines student reports into a step table with a reteach pick, and labels its sample class as synthetic everywhere.
 - Includes a deterministic Show me tour with an instant-strike first-error preview.
 - Includes JSON, CSV, and Markdown exports with spreadsheet formula-injection escaping.
 - Includes dark and light modes.
 - Includes keyboard navigation and reduced-motion support.
 - Includes a compact native case switcher on phone layouts and an Escape key that clears a grading selection.
-- Passes 238 tests and a static check covering the fallback, 25 JavaScript files and 15 runtime files.
+- Passes 280 tests and a static check covering the fallback, 32 JavaScript files and 20 runtime files.
 - Proves by regression test that keyword-stuffed wrong corrections never change the score.
 - Includes a fully correct case, so false alarms and restraint are measured too.
-- Passes 750 browser assertions across 8 headless Chrome configurations. All 13 screenshots are regenerated, including six matching HTTP and direct-file pairs on desktop and mobile.
-- Keeps the seeded fault count and error types of a case hidden until the student reveals it.
+- Passes 901 browser assertions across 11 headless Chrome configurations. All 17 screenshots are regenerated, including six matching HTTP and direct-file pairs on desktop and mobile.
+- Keeps the seeded fault count and error types of a case hidden in the student view until the student reveals it.
 - Serves the stored copy of the app when the site is offline, returns an error, or stops responding.
 
 ## References

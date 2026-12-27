@@ -1,4 +1,4 @@
-const REDPEN_CACHE = 'redpen-offline-2026-12-28-10';
+const REDPEN_CACHE = 'redpen-offline-2026-12-28-11';
 
 const PRECACHE_URLS = [
   './',
@@ -19,12 +19,17 @@ const PRECACHE_URLS = [
   './assets/fonts/source-serif-4-latin.woff2',
   './assets/fonts/source-serif-4-latin-ext.woff2',
   './src/app.js',
+  './src/author-panel.js',
   './src/boot.js',
   './src/cases.js',
+  './src/class-insight.js',
+  './src/class-panel.js',
   './src/correction.js',
+  './src/custom-cases.js',
   './src/demo.js',
   './src/exporters.js',
   './src/file-fallback.js',
+  './src/panel-dom.js',
   './src/radar.js',
   './src/scoring.js',
   './src/storage.js',
