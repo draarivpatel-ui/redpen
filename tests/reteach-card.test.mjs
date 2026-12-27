@@ -6,7 +6,7 @@ import { buildJsonReport } from '../src/exporters.js';
 import { EXAMPLE_CUSTOM_CASE, toPracticeCase, validateCustomCase } from '../src/custom-cases.js';
 import {
   RETEACH_DISCUSSION_QUESTION, SYNTHETIC_CLASS_LABEL, buildDiscussionPromptMarkdown, buildReteachCardData,
-  parseStudentReport, summarizeClass, syntheticClassReports
+  parseStudentReport, reteachReason, summarizeClass, syntheticClassReports
 } from '../src/class-insight.js';
 
 const QUAD = getCaseById('algebra-quadratic-audit');
@@ -189,7 +189,10 @@ test('buildDiscussionPromptMarkdown neutralizes formula injection and escapes ma
   assert.ok(!md.includes('<script>'), 'script tags must be escaped');
   assert.ok(!md.includes('[link]('), 'markdown links must be escaped');
   assert.ok(!md.includes('[click]('), 'markdown links must be escaped');
-  assert.ok(!md.includes('<img'), 'image tags must be escaped');
+  // HTML tags are backslash-escaped, so no raw unescaped tag appears. The escaped form \<img
+  // is safe because Markdown renders it as a literal character, not a tag.
+  assert.ok(!/(?<!\\)<img/.test(md), 'image tags must be escaped');
+  assert.ok(!/(?<!\\)<script/.test(md), 'script tags must be escaped');
   // No em or en dashes anywhere.
   assert.ok(!/[\u2013\u2014]/.test(md), 'markdown must not contain em or en dashes');
 });
@@ -239,7 +242,7 @@ test('class-panel.js copies the discussion prompt with navigator.clipboard and .
   assert.ok(CLASS_PANEL.includes('navigator.clipboard.writeText'), 'panel must use the async clipboard API');
   assert.ok(CLASS_PANEL.includes("button.classList.add('copied')"), 'panel must add the .copied class');
   assert.ok(CLASS_PANEL.includes("button.classList.remove('copied')"), 'panel must remove the .copied class');
-  assert.ok(CLASS_PANEL.includes('buildDiscussionPromptMarkdown(summary, chosen, { synthetic })'), 'panel must pass the synthetic flag');
+  assert.ok(CLASS_PANEL.includes('buildDiscussionPromptMarkdown(summary, chosen, { synthetic, blind: projectorBlind })'), 'panel must pass the synthetic and blind flags');
 });
 
 test('class-panel.js resets projector state when the class changes', () => {
@@ -300,9 +303,21 @@ test('print CSS includes the reteach card on the class sheet and hides its actio
   assert.ok(/#class-dialog \.reteach-card-actions/.test(printBlock), 'print CSS must address reteach card actions');
   const actionsRule = printBlock.match(/#class-dialog \.reteach-card-actions[^{]*\{[^}]*\}/);
   assert.ok(actionsRule && /display:\s*none/.test(actionsRule[0]), 'print CSS must hide reteach card action buttons');
-  assert.ok(/#class-dialog \.reteach-card-answer/.test(printBlock), 'print CSS must show the answer key');
-  const answerRule = printBlock.match(/#class-dialog \.reteach-card-answer[^{]*\{[^}]*\}/);
-  assert.ok(answerRule && /display:\s*block/.test(answerRule[0]), 'print CSS must force the answer key visible');
+  // The answer key print rule must only apply to visible (non-hidden) answers. A hidden answer
+  // key (blind projection mode) must never be forced visible in print.
+  assert.ok(/#class-dialog \.reteach-card-answer:not\(\[hidden\]\)/.test(printBlock), 'print CSS must scope the answer key rule to visible answers');
+  const answerRule = printBlock.match(/#class-dialog \.reteach-card-answer:not\(\[hidden\]\)[^{]*\{[^}]*\}/);
+  assert.ok(answerRule && /display:\s*block/.test(answerRule[0]), 'print CSS must show visible answer keys');
+});
+
+test('print CSS never forces display on hidden results, badges, cards, or stats', () => {
+  const printBlock = CSS.slice(CSS.indexOf('@media print'));
+  // Every print display rule for class results must be scoped with :not([hidden]) so a cleared
+  // or hidden element stays hidden in the PDF.
+  for (const selector of ['#class-results', '.class-badge', '.reteach-card', '.reteach-card-stats', '.reteach-card-answer', '.class-figures', '.reteach-card-source']) {
+    const forced = printBlock.match(new RegExp(`#class-dialog \\${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!:not\\(\\[hidden\\]\\))[^{]*\\{[^}]*display:\\s*(?:block|grid)[^}]*\\}`, 'g'));
+    assert.ok(!forced, `print CSS must not force display on hidden ${selector}`);
+  }
 });
 
 test('print CSS keeps the reteach card to a compact break-inside avoid block', () => {
@@ -314,6 +329,124 @@ test('print CSS keeps the reteach card to a compact break-inside avoid block', (
 
 test('the discussion question constant matches the required classroom wording', () => {
   assert.equal(RETEACH_DISCUSSION_QUESTION, 'What would you challenge here, and why?');
+});
+
+test('blind discussion prompt carries zero answer-key spoilers before Reveal', () => {
+  const reports = syntheticClassReports().map((text) => read(text));
+  const summary = summarizeClass(QUAD, reports);
+  assert.ok(summary.reteach, 'expected a reteach step for the synthetic cohort');
+  const blind = buildDiscussionPromptMarkdown(summary, QUAD, { synthetic: true, blind: true });
+  // Must include the student-safe view.
+  assert.ok(blind.includes("# Tomorrow's Reteach: 5-Minute Warm-Up"));
+  assert.ok(blind.includes(`**${SYNTHETIC_CLASS_LABEL}**`));
+  assert.ok(blind.includes('## Prompt'));
+  assert.ok(blind.includes('## Source packet'));
+  assert.ok(blind.includes(`## ${summary.reteach.label}`));
+  assert.ok(blind.includes('## Discussion'));
+  assert.ok(blind.includes(RETEACH_DISCUSSION_QUESTION));
+  // Must contain ZERO answer-key material.
+  assert.ok(!blind.includes('Class blind spot'), 'blind prompt must not name the class blind spot');
+  assert.ok(!blind.includes('missed this seeded fault'), 'blind prompt must not count misses');
+  assert.ok(!blind.includes('Catch rate'), 'blind prompt must not show catch rate');
+  assert.ok(!blind.includes('False-alarm rate'), 'blind prompt must not show false-alarm rate');
+  assert.ok(!blind.includes('Mean confidence'), 'blind prompt must not show mean confidence');
+  assert.ok(!blind.includes('Reference repair'), 'blind prompt must not show the reference repair');
+  assert.ok(!blind.includes('Seeded error'), 'blind prompt must not label the step as faulty');
+  assert.ok(!blind.includes(summary.reteach.typeName), 'blind prompt must not name the error type');
+  assert.ok(!blind.includes(String(summary.reteach.misjudged)), 'blind prompt must not leak the miss count');
+  assert.ok(!/\d+ of \d+ students/.test(blind), 'blind prompt must not leak any miss ratio');
+  // No em or en dashes.
+  assert.ok(!/[\u2013\u2014]/.test(blind), 'blind prompt must not contain em or en dashes');
+});
+
+test('non-blind discussion prompt includes the class blind spot and reference repair after Reveal', () => {
+  const reports = syntheticClassReports().map((text) => read(text));
+  const summary = summarizeClass(QUAD, reports);
+  const revealed = buildDiscussionPromptMarkdown(summary, QUAD, { synthetic: true, blind: false });
+  assert.ok(revealed.includes('**Class blind spot:**'));
+  assert.ok(revealed.includes('missed this seeded fault'));
+  assert.ok(revealed.includes('Catch rate'));
+  assert.ok(revealed.includes('**Reference repair:**'));
+  const defaultMd = buildDiscussionPromptMarkdown(summary, QUAD, { synthetic: true });
+  assert.ok(defaultMd.includes('**Class blind spot:**'), 'default (non-blind) must include the stat');
+});
+
+test('blind discussion prompt includes source packet and code for cases that have them', () => {
+  const loopCase = getCaseById('cs-positive-sum-audit');
+  assert.ok(loopCase.code, 'CS case should have code');
+  const reports = [
+    read(studentReport('a', { 2: ['boundary-error', 90] }, { caseData: loopCase })),
+    read(studentReport('b', {}, { caseData: loopCase }))
+  ];
+  const summary = summarizeClass(loopCase, reports);
+  assert.ok(summary.reteach, 'expected a reteach step');
+  const blind = buildDiscussionPromptMarkdown(summary, loopCase, { blind: true });
+  assert.ok(blind.includes('## Code'), 'blind prompt must include the code section');
+  assert.ok(blind.includes('```'), 'blind prompt must fence the code');
+  assert.ok(blind.includes('## Source packet'), 'blind prompt must include the source packet');
+});
+
+test('buildReteachCardData carries sourcePacket and code for the blind student view', () => {
+  const reports = syntheticClassReports().map((text) => read(text));
+  const summary = summarizeClass(QUAD, reports);
+  const data = buildReteachCardData(summary, QUAD, { synthetic: true });
+  assert.ok(Array.isArray(data.sourcePacket), 'card data must carry sourcePacket');
+  assert.ok(data.sourcePacket.length > 0, 'quadratic case must have a source packet');
+  assert.equal(data.code, null, 'quadratic case has no code block');
+  const loopCase = getCaseById('cs-positive-sum-audit');
+  const loopSummary = summarizeClass(loopCase, [
+    read(studentReport('a', { 2: ['boundary-error', 90] }, { caseData: loopCase })),
+    read(studentReport('b', {}, { caseData: loopCase }))
+  ]);
+  const loopData = buildReteachCardData(loopSummary, loopCase);
+  assert.ok(typeof loopData.code === 'string' && loopData.code.length > 0, 'CS case must carry code');
+});
+
+test('class-panel.js toggles the projector-blind class on the dialog for strict isolation', () => {
+  assert.ok(CLASS_PANEL.includes("dialog.classList.toggle('projector-blind', projectorBlind)"), 'panel must toggle the projector-blind class');
+  assert.ok(CLASS_PANEL.includes("dialog.classList.remove('projector-blind')"), 'panel must remove the projector-blind class on clear and sample');
+});
+
+test('class-panel.js hides the stats row in blind projection mode', () => {
+  assert.ok(CLASS_PANEL.includes("find('reteach-card-stats').hidden = projectorBlind"), 'stats must hide in blind mode');
+});
+
+test('class-panel.js empties stale rendered content when the class is cleared', () => {
+  const clearHandler = CLASS_PANEL.slice(CLASS_PANEL.indexOf("find('class-clear')"));
+  assert.ok(CLASS_PANEL.includes('emptyClassResults'), 'panel must define emptyClassResults');
+  assert.ok(clearHandler.includes('emptyClassResults()'), 'clear handler must empty stale content');
+  // The empty function must clear the table body, figures, card fields, and badge text.
+  const emptyFn = CLASS_PANEL.slice(CLASS_PANEL.indexOf('function emptyClassResults'));
+  assert.ok(emptyFn.includes("find('class-table-body').replaceChildren()"), 'must empty the table body');
+  assert.ok(emptyFn.includes("find('class-figures').replaceChildren()"), 'must empty the figures');
+  assert.ok(emptyFn.includes("find('reteach-card-prompt').textContent = ''"), 'must empty the card prompt');
+  assert.ok(emptyFn.includes("badge.textContent = ''"), 'must empty the badge text');
+});
+
+test('styles.css defines the projector-blind isolation rules', () => {
+  assert.ok(/#class-dialog\.projector-blind/.test(CSS), 'missing projector-blind isolation rules');
+  assert.ok(/#class-dialog\.projector-blind \.class-reteach/.test(CSS), 'blind mode must hide the legacy reteach block');
+  assert.ok(/#class-dialog\.projector-blind \.class-figures/.test(CSS), 'blind mode must hide class figures');
+  assert.ok(/\.reteach-card-stats\[hidden\]/.test(CSS), 'missing stats [hidden] rule');
+  assert.ok(/\.reteach-card-source\[hidden\]/.test(CSS), 'missing source [hidden] rule');
+});
+
+test('index.html carries the reteach-card-source element', () => {
+  assert.ok(HTML.includes('id="reteach-card-source"'), 'index.html is missing #reteach-card-source');
+});
+
+test('reteachReason limits the perfect-class claim to detection and shows type misses', () => {
+  // All faults caught with correct types: detection and type both perfect.
+  const perfect = summarizeClass(QUAD, [read(studentReport('a', { 3: [SIGN, 90], 4: [SIGN, 90], 6: ['logical-leap', 90] }))]);
+  assert.equal(perfect.reteach, null);
+  assert.equal(reteachReason(perfect), 'Every student detected every seeded fault and named the right error type.');
+  // All faults caught but every type wrong: detection perfect, types missed.
+  const wrongTypes = summarizeClass(QUAD, [read(studentReport('a', { 3: ['unit-mismatch', 90], 4: ['unit-mismatch', 90], 6: ['unit-mismatch', 90] }))]);
+  assert.equal(wrongTypes.reteach, null);
+  const reason = reteachReason(wrongTypes);
+  assert.ok(reason.includes('Every student detected every seeded fault'), 'must credit detection');
+  assert.ok(reason.includes('wrong error type'), 'must surface the type misses');
+  assert.ok(!reason.includes('judged every step correctly'), 'must not overclaim full correctness');
 });
 
 test('no em or en dashes appear in the new source or test files', () => {

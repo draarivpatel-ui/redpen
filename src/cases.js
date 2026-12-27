@@ -79,7 +79,7 @@ export const REDPEN_CASES = Object.freeze([
         fault: Object.freeze({
           type: 'logical-leap',
           acceptedTypes: Object.freeze(['conceptual-confusion']),
-          correction: 'Each candidate must be substituted separately. The fact that x = 2 works does not prove that x = 3 or any other candidate works, and not every quadratic has two real roots because a negative discriminant yields no real solutions.',
+          correction: 'Each candidate must be substituted separately. Substituting x = 3 gives 9 - 15 + 6 = 0, so x = 3 checks out. The fact that x = 2 works does not prove that x = 3 or any other candidate works, and not every quadratic has two real roots because a negative discriminant yields no real solutions.',
           explanation: 'A quadratic can have two real roots, but that fact does not validate a particular candidate. The verification step is evidence only for the value actually tested.',
           concepts: Object.freeze([
             Object.freeze({ id: 'separate-check', label: 'separate check', synonyms: Object.freeze(['separately', 'each candidate', 'substitute x = 3', 'test both']) }),
@@ -438,11 +438,11 @@ export const REDPEN_CASES = Object.freeze([
         fault: Object.freeze({
           type: 'boundary-error',
           acceptedTypes: Object.freeze(['conceptual-confusion', 'logical-leap']),
-          correction: 'A finite sample does not have zero margin of error. Sampling variability remains, and the exact margin depends on the estimator, confidence level, design, and population assumptions.',
-          explanation: 'Eighty is the sample size, not a guarantee of exact measurement. The boundary case of perfect certainty would require conditions the survey does not claim.',
+          correction: 'A sample size of 80 alone cannot establish the margin of error. We need the sampling design and target population.',
+          explanation: 'Eighty is the sample size, not a guarantee of exact measurement. A finite census can have zero sampling error, but this survey is a sample, and its margin depends on the sampling design and target population.',
           concepts: Object.freeze([
-            Object.freeze({ id: 'nonzero-error', label: 'nonzero error', synonyms: Object.freeze(['not zero', 'sampling variability', 'margin of error remains']) }),
-            Object.freeze({ id: 'depends-design', label: 'depends on design', synonyms: Object.freeze(['confidence level', 'design', 'population', 'estimator']) })
+            Object.freeze({ id: 'nonzero-error', label: 'nonzero error', synonyms: Object.freeze(['not zero', 'sampling variability', 'margin of error remains', 'cannot establish', 'alone cannot']) }),
+            Object.freeze({ id: 'depends-design', label: 'depends on design', synonyms: Object.freeze(['confidence level', 'design', 'population', 'estimator', 'sampling design', 'target population']) })
           ])
         })
       }),
@@ -755,10 +755,10 @@ export const REDPEN_CASES = Object.freeze([
         kind: 'check',
         text: 'Tracing the function on values = [1, 4, -2, 6] returns 8, because the loop adds 4, then -2, then 6.',
         fault: Object.freeze({
-          type: 'sign-algebra',
-          acceptedTypes: Object.freeze(['conceptual-confusion']),
+          type: 'conceptual-confusion',
+          acceptedTypes: Object.freeze(['sign-algebra']),
           correction: 'The function returns 10. The condition values[i] > 0 skips -2, so the loop adds only 4 and 6.',
-          explanation: 'The trace adds a negative value that the condition excludes. The loop also begins at index 1, so the value at index 0 is never inspected.',
+          explanation: 'The trace adds a negative value that the condition excludes, which is a conceptual confusion about what the filter does. The loop also begins at index 1, so the value at index 0 is never inspected.',
           concepts: Object.freeze([
             Object.freeze({ id: 'trace-total', label: 'traced total', synonyms: Object.freeze(['returns 10', '4 + 6', 'total is 10', '= 10']) }),
             Object.freeze({ id: 'negative-skipped', label: 'negative value skipped', synonyms: Object.freeze(['skips -2', 'skip -2', 'not positive', 'excludes', 'negative']) })

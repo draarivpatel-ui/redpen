@@ -56,14 +56,37 @@ export function createClassPanel(dialog, opener, host) {
     const card = find('reteach-card');
     const data = summary ? buildReteachCardData(summary, chosen, { synthetic }) : null;
     card.hidden = !data;
-    if (!data) return;
+    if (!data) {
+      dialog.classList.remove('projector-blind');
+      return;
+    }
     find('reteach-card-prompt').textContent = data.prompt;
     find('reteach-card-step').textContent = keepMathTogether(data.stepText);
-    find('reteach-card-stats').replaceChildren(
-      figure(data.rateLabel, data.rateValue),
-      figure('Mean confidence', data.meanConfidence),
-      figure('Overconfidence gap', data.gap)
-    );
+    // Source packet and code are the student-safe material needed to judge the claim blind.
+    const sourceEl = find('reteach-card-source');
+    const sourceParts = [];
+    if (Array.isArray(data.sourcePacket) && data.sourcePacket.length) {
+      sourceParts.push(buildNode('p', { className: 'reteach-card-source-label', text: 'Source packet' }));
+      for (const source of data.sourcePacket) {
+        sourceParts.push(buildNode('p', { className: 'reteach-card-source-item', text: source }));
+      }
+    }
+    if (typeof data.code === 'string' && data.code) {
+      sourceParts.push(buildNode('p', { className: 'reteach-card-source-label', text: 'Code' }));
+      sourceParts.push(buildNode('pre', { className: 'reteach-card-source-code', text: data.code }));
+    }
+    sourceEl.replaceChildren(...sourceParts);
+    sourceEl.hidden = sourceParts.length === 0;
+    // In blind projection mode the stats row (catch rate, mean confidence, gap) identifies the
+    // step as faulty and must be hidden. After Reveal, or when not projecting, it is shown.
+    find('reteach-card-stats').hidden = projectorBlind;
+    if (!projectorBlind) {
+      find('reteach-card-stats').replaceChildren(
+        figure(data.rateLabel, data.rateValue),
+        figure('Mean confidence', data.meanConfidence),
+        figure('Overconfidence gap', data.gap)
+      );
+    }
     find('reteach-card-question').textContent = data.discussionQuestion;
     find('reteach-card-type').textContent = data.faulty ? `Seeded error: ${data.typeName}` : 'Correct step';
     find('reteach-card-repair').textContent = data.repair || '';
@@ -71,16 +94,21 @@ export function createClassPanel(dialog, opener, host) {
     const projectBtn = find('reteach-card-project');
     projectBtn.textContent = projectorBlind ? 'Reveal reference repair' : 'Project for class';
     projectBtn.setAttribute('aria-pressed', projectorBlind ? 'true' : 'false');
+    // Strictly isolate the student-facing view: when blind, the dialog shows only the reteach
+    // card. The keyed class table, class figures, and legacy reteach block are hidden via CSS.
+    dialog.classList.toggle('projector-blind', projectorBlind);
   }
 
   function render() {
     const available = classCases(host.cases(), reports);
+    if (synthetic) badge.textContent = SYNTHETIC_CLASS_LABEL;
     badge.hidden = !synthetic;
     results.hidden = available.length === 0;
     find('class-clear').disabled = reports.length === 0;
     if (!available.length) {
       summary = null;
       find('reteach-card').hidden = true;
+      dialog.classList.remove('projector-blind');
       return;
     }
     const chosen = available.find((caseData) => caseData.id === picker.value) || available[0];
@@ -106,6 +134,27 @@ export function createClassPanel(dialog, opener, host) {
     const waiting = find('class-unfinished');
     waiting.hidden = summary.unfinished === 0;
     waiting.textContent = `${countLabel(summary.unfinished, 'student has', 'students have')} started this case without finishing it. Those marks are not counted.`;
+  }
+
+  // Empties every stale rendered node in the class results area. Hiding alone is not enough:
+  // print CSS must never resurrect a previous class's rows, badge, or reteach card.
+  function emptyClassResults() {
+    find('class-table-body').replaceChildren();
+    find('class-figures').replaceChildren();
+    find('class-reteach-body').replaceChildren();
+    find('reteach-card-prompt').textContent = '';
+    find('reteach-card-step').textContent = '';
+    find('reteach-card-stats').replaceChildren();
+    find('reteach-card-question').textContent = '';
+    find('reteach-card-type').textContent = '';
+    find('reteach-card-repair').textContent = '';
+    find('reteach-card-source').replaceChildren();
+    find('reteach-card').hidden = true;
+    find('class-reteach-heading').textContent = 'Reteach';
+    badge.textContent = '';
+    badge.hidden = true;
+    results.hidden = true;
+    dialog.classList.remove('projector-blind');
   }
 
   async function addFiles(files) {
@@ -147,6 +196,7 @@ export function createClassPanel(dialog, opener, host) {
     reports = syntheticClassReports().map((text) => parseStudentReport(text, host.cases()).report);
     synthetic = true;
     projectorBlind = false;
+    dialog.classList.remove('projector-blind');
     setProblems([]);
     status.textContent = `${reports.length} invented students loaded.`;
     render();
@@ -155,8 +205,10 @@ export function createClassPanel(dialog, opener, host) {
     reports = [];
     synthetic = false;
     projectorBlind = false;
+    summary = null;
     setProblems([]);
     status.textContent = 'Class cleared.';
+    emptyClassResults();
     render();
     find('class-files').focus();
   });
@@ -174,7 +226,7 @@ export function createClassPanel(dialog, opener, host) {
     const available = classCases(host.cases(), reports);
     const chosen = available.find((caseData) => caseData.id === picker.value) || available[0];
     if (!chosen || !summary) return;
-    const markdown = buildDiscussionPromptMarkdown(summary, chosen, { synthetic });
+    const markdown = buildDiscussionPromptMarkdown(summary, chosen, { synthetic, blind: projectorBlind });
     if (!markdown) return;
     const button = find('reteach-card-copy');
     try {
@@ -208,6 +260,5 @@ export function createClassPanel(dialog, opener, host) {
   window.addEventListener('afterprint', () => {
     delete document.body.dataset.printDesk;
   });
-  badge.textContent = SYNTHETIC_CLASS_LABEL;
   bindPanel(dialog, opener, render);
 }

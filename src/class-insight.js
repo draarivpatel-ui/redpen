@@ -171,7 +171,13 @@ export function reteachHeadline(summary) {
 
 export function reteachReason(summary) {
   const step = summary.reteach;
-  if (!step) return 'Every student who finished this case judged every step correctly.';
+  if (!step) {
+    const typeMisses = summary.steps.reduce((sum, item) => sum + (item.faulty ? item.flagged - item.typeCorrect : 0), 0);
+    if (typeMisses > 0) {
+      return `Every student detected every seeded fault, but ${countLabel(typeMisses, 'mark', 'marks')} named the wrong error type.`;
+    }
+    return 'Every student detected every seeded fault and named the right error type.';
+  }
   const share = `${step.misjudged} of ${countLabel(summary.students, 'student', 'students')}`;
   return step.faulty
     ? `${share} missed this seeded fault. Error type is ${step.typeName}.`
@@ -255,6 +261,8 @@ export const RETEACH_DISCUSSION_QUESTION = 'What would you challenge here, and w
 
 // Structured data for the Tomorrow's Reteach Card. Every value comes from the summary and the
 // case, so the card updates the moment the class or the chosen case changes. Nothing is hardcoded.
+// sourcePacket and code are the student-safe source material needed to judge the target step
+// without seeing the answer key.
 export function buildReteachCardData(summary, caseData, { synthetic = false } = {}) {
   const step = summary.reteach;
   if (!step || !caseData) return null;
@@ -273,14 +281,23 @@ export function buildReteachCardData(summary, caseData, { synthetic = false } = 
     misjudged: step.misjudged,
     students: summary.students,
     discussionQuestion: RETEACH_DISCUSSION_QUESTION,
-    syntheticLabel: synthetic ? SYNTHETIC_CLASS_LABEL : null
+    syntheticLabel: synthetic ? SYNTHETIC_CLASS_LABEL : null,
+    sourcePacket: caseData.sourcePacket || [],
+    code: caseData.code || null
   });
 }
 
 // A classroom-ready Markdown bell-ringer. Plain text only, no em or en dashes, formula-neutralized
 // and markup-escaped so a hostile case title or step cannot inject links or scripts. Carries the
 // synthetic disclosure whenever the made-up cohort is loaded.
-export function buildDiscussionPromptMarkdown(summary, caseData, { synthetic = false } = {}) {
+//
+// When blind is true (Classroom Projector Mode before Reveal), the output is strictly student-safe:
+// it carries only the case prompt, the source packet and code needed to judge the claim, the target
+// step text, the discussion question, and the synthetic disclosure. It contains zero answer-key
+// material: no catch rate, no miss count, no fault label, no error type, no reference repair.
+// When blind is false (after Reveal, or when not projecting), the class blind-spot stat and the
+// reference repair are included for the teacher.
+export function buildDiscussionPromptMarkdown(summary, caseData, { synthetic = false, blind = false } = {}) {
   const step = summary.reteach;
   if (!step || !caseData) return '';
   const cell = (value) => escapeMarkdownCell(neutralizeFormula(value));
@@ -295,20 +312,36 @@ export function buildDiscussionPromptMarkdown(summary, caseData, { synthetic = f
     `**Case:** ${cell(caseData.title)}`,
     '',
     '## Prompt',
-    '',
-    cell(caseData.prompt),
-    '',
+    ''
+  );
+  lines.push(cell(caseData.prompt), '');
+  if (Array.isArray(caseData.sourcePacket) && caseData.sourcePacket.length) {
+    lines.push('## Source packet', '');
+    for (const source of caseData.sourcePacket) lines.push(`- ${cell(source)}`);
+    lines.push('');
+  }
+  if (typeof caseData.code === 'string' && caseData.code) {
+    lines.push('## Code', '', '```', caseData.code, '```', '');
+  }
+  lines.push(
     `## ${cell(step.label)}`,
     '',
     `> ${cell(step.text)}`,
     ''
   );
-  const stat = step.faulty
-    ? `${step.misjudged} of ${summary.students} students missed this seeded fault. Catch rate ${percentLabel(step.catchRate)}. Mean confidence ${percentLabel(step.meanConfidence)}.`
-    : `${step.misjudged} of ${summary.students} students flagged this correct step. False-alarm rate ${percentLabel(step.falseAlarmRate)}. Mean confidence ${percentLabel(step.meanConfidence)}.`;
+  if (!blind) {
+    const stat = step.faulty
+      ? `${step.misjudged} of ${summary.students} students missed this seeded fault. Catch rate ${percentLabel(step.catchRate)}. Mean confidence ${percentLabel(step.meanConfidence)}.`
+      : `${step.misjudged} of ${summary.students} students flagged this correct step. False-alarm rate ${percentLabel(step.falseAlarmRate)}. Mean confidence ${percentLabel(step.meanConfidence)}.`;
+    lines.push(
+      `**Class blind spot:** ${cell(stat)}`,
+      ''
+    );
+    if (step.faulty && step.repair) {
+      lines.push(`**Reference repair:** ${cell(step.repair)}`, '');
+    }
+  }
   lines.push(
-    `**Class blind spot:** ${cell(stat)}`,
-    '',
     '## Discussion',
     '',
     RETEACH_DISCUSSION_QUESTION,

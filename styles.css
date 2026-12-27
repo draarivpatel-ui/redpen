@@ -2398,6 +2398,54 @@ kbd {
   overflow-wrap: anywhere;
 }
 
+.reteach-card-source[hidden] {
+  display: none;
+}
+
+.reteach-card-source {
+  max-width: 72ch;
+  margin: 0 0 0.55rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+  padding: 0.5rem 0.7rem;
+  background: var(--surface);
+}
+
+.reteach-card-source-label {
+  margin: 0 0 0.2rem;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.reteach-card-source-item {
+  margin: 0 0 0.3rem;
+  color: var(--ink);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.reteach-card-source-code {
+  margin: 0 0 0.3rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+  padding: 0.4rem 0.6rem;
+  background: var(--surface-strong);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.reteach-card-stats[hidden] {
+  display: none;
+}
+
 .reteach-card-step {
   max-width: 72ch;
   margin: 0 0 0.7rem;
@@ -2476,6 +2524,24 @@ kbd {
   border-color: var(--confirm-text);
   background: var(--confirm-text);
   color: var(--surface-strong);
+}
+
+/* Classroom Projector Mode (blind): the dialog shows only the synthetic disclosure badge and the
+   reteach card. Every other element, including the keyed class table, class figures, legacy
+   reteach block, case picker, and export buttons, is hidden so no answer-key material reaches
+   the projected screen. The card itself hides its stats row and answer key via [hidden]. */
+#class-dialog.projector-blind .dialog-head,
+#class-dialog.projector-blind .class-sources,
+#class-dialog.projector-blind .author-note,
+#class-dialog.projector-blind .panel-status,
+#class-dialog.projector-blind .class-problems,
+#class-dialog.projector-blind .class-case-field,
+#class-dialog.projector-blind .class-reteach,
+#class-dialog.projector-blind .class-figures,
+#class-dialog.projector-blind .score-method,
+#class-dialog.projector-blind #class-results > section:not(.reteach-card),
+#class-dialog.projector-blind #class-results > .form-actions {
+  display: none !important;
 }
 
 .class-figures {
@@ -3185,13 +3251,15 @@ kbd {
     display: none !important;
   }
 
-  body[data-print-desk="class"] #class-dialog #class-results,
-  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog #class-results {
+  /* Print display rules apply ONLY to visible (non-hidden) results. A hidden element stays
+     hidden in print so a cleared class never resurrects a previous cohort's rows or badge. */
+  body[data-print-desk="class"] #class-dialog #class-results:not([hidden]),
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog #class-results:not([hidden]) {
     display: block !important;
   }
 
-  body[data-print-desk="class"] #class-dialog .class-badge,
-  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-badge {
+  body[data-print-desk="class"] #class-dialog .class-badge:not([hidden]),
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-badge:not([hidden]) {
     display: block !important;
     border: 2px solid black;
     padding: 0.2rem 0.5rem;
@@ -3213,8 +3281,8 @@ kbd {
     margin-bottom: 0.5rem;
   }
 
-  body[data-print-desk="class"] #class-dialog .reteach-card,
-  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card {
+  body[data-print-desk="class"] #class-dialog .reteach-card:not([hidden]),
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card:not([hidden]) {
     display: block !important;
     break-inside: avoid;
     margin: 0 0 0.5rem;
@@ -3238,6 +3306,42 @@ kbd {
     font-size: 0.8rem;
   }
 
+  body[data-print-desk="class"] #class-dialog .reteach-card-source:not([hidden]),
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-source:not([hidden]) {
+    display: block;
+    margin-bottom: 0.2rem;
+    border: 1px solid #999;
+    padding: 0.2rem 0.4rem;
+    background: white;
+    color: black;
+  }
+
+  body[data-print-desk="class"] #class-dialog .reteach-card-source-label,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-source-label {
+    margin-bottom: 0.1rem;
+    color: black;
+    font-size: 0.7rem;
+    font-weight: 700;
+  }
+
+  body[data-print-desk="class"] #class-dialog .reteach-card-source-item,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-source-item {
+    margin-bottom: 0.15rem;
+    color: black;
+    font-size: 0.78rem;
+  }
+
+  body[data-print-desk="class"] #class-dialog .reteach-card-source-code,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-source-code {
+    margin-bottom: 0.15rem;
+    border: 1px solid #999;
+    padding: 0.15rem 0.3rem;
+    background: white;
+    color: black;
+    font-size: 0.75rem;
+    white-space: pre-wrap;
+  }
+
   body[data-print-desk="class"] #class-dialog .reteach-card-step,
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-step {
     margin-bottom: 0.3rem;
@@ -3246,8 +3350,8 @@ kbd {
     font-size: 0.85rem;
   }
 
-  body[data-print-desk="class"] #class-dialog .reteach-card-stats,
-  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-stats {
+  body[data-print-desk="class"] #class-dialog .reteach-card-stats:not([hidden]),
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-stats:not([hidden]) {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 0.2rem;
@@ -3285,8 +3389,10 @@ kbd {
     font-size: 0.85rem;
   }
 
-  body[data-print-desk="class"] #class-dialog .reteach-card-answer,
-  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-answer {
+  /* The answer key prints only when it is visible on screen (not hidden by blind projection).
+     A hidden answer key stays hidden in print. */
+  body[data-print-desk="class"] #class-dialog .reteach-card-answer:not([hidden]),
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-answer:not([hidden]) {
     display: block !important;
   }
 
@@ -3309,8 +3415,8 @@ kbd {
     display: none !important;
   }
 
-  body[data-print-desk="class"] #class-dialog .class-figures,
-  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-figures {
+  body[data-print-desk="class"] #class-dialog .class-figures:not([hidden]),
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-figures:not([hidden]) {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     gap: 0.3rem;

@@ -65,6 +65,26 @@ function countPdfPages(bytes) {
   return pageObjects ? pageObjects.length : 0;
 }
 
+// Extract visible text from a Chrome Page.printToPDF result using pdftotext (poppler-utils).
+// Chrome subsets fonts with custom encodings, so regex-based extraction from raw content
+// streams is unreliable. pdftotext handles the font CMaps correctly. The PDF is written to a
+// temporary file, converted, and the temp file is removed. The result is lowercased and
+// whitespace-normalized for substring assertions.
+async function extractPdfText(bytes) {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const os = await import('node:os');
+  const execFileAsync = promisify(execFile);
+  const tmp = path.join(os.tmpdir(), `redpen-pdf-text-${process.pid}-${Date.now()}.pdf`);
+  try {
+    await fs.writeFile(tmp, bytes);
+    const { stdout } = await execFileAsync('/opt/homebrew/bin/pdftotext', ['-layout', tmp, '-'], { maxBuffer: 16 * 1024 * 1024 });
+    return stdout.replace(/\s+/g, ' ').toLowerCase();
+  } finally {
+    await fs.unlink(tmp).catch(() => {});
+  }
+}
+
 function withTimeout(promise, timeoutMs, label) {
   let timer = null;
   const timeout = new Promise((_, reject) => {
@@ -1705,15 +1725,143 @@ async function verifyTeacherTools({ chrome, url, label, viewport, shots, peer })
     }
     await cdp.send('Emulation.setEmulatedMedia', { media: 'screen', features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }] });
     await evaluate(cdp, `document.documentElement.dataset.theme = 'light'; delete document.body.dataset.printDesk;`);
+
+    // P1-2: Classroom Projector Mode must be genuinely blind. Before Reveal, the dialog text and
+    // the copied discussion prompt must contain zero answer-key spoilers: no catch rate, no miss
+    // count, no fault label, no error type, no reference repair. After Reveal, the answer key,
+    // stats, and full prompt return cleanly.
+    await run(`
+      window.__clipboardCapture = [];
+      if (!navigator.clipboard) {
+        Object.defineProperty(navigator, 'clipboard', { value: {}, configurable: true });
+      }
+      navigator.clipboard.writeText = async (text) => { window.__clipboardCapture.push(text); };
+    `);
+    await click('#reteach-card-project');
+    const blindState = await run(`
+      const dialog = document.querySelector('#class-dialog');
+      const card = document.querySelector('#reteach-card');
+      const visible = (el) => el && el.getClientRects().length > 0 && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';
+      const tableSection = document.querySelector('#class-dialog .class-table').closest('section');
+      return {
+        blindClass: dialog.classList.contains('projector-blind'),
+        statsHidden: document.querySelector('#reteach-card-stats').hidden,
+        answerHidden: document.querySelector('#reteach-card-answer').hidden,
+        tableHidden: !visible(tableSection),
+        figuresHidden: !visible(document.querySelector('#class-dialog .class-figures')),
+        legacyHidden: !visible(document.querySelector('#class-dialog .class-reteach')),
+        cardVisible: !card.hidden && visible(card),
+        projectLabel: document.querySelector('#reteach-card-project').textContent,
+        dialogText: dialog.innerText,
+        cardText: card.innerText
+      };`);
+    expect(blindState.blindClass, 'projector-blind class missing on the dialog');
+    expect(blindState.statsHidden, 'stats row must be hidden in blind mode');
+    expect(blindState.answerHidden, 'answer key must be hidden in blind mode');
+    expect(blindState.tableHidden, 'keyed class table must be hidden in blind mode');
+    expect(blindState.figuresHidden, 'class figures must be hidden in blind mode');
+    expect(blindState.legacyHidden, 'legacy reteach block must be hidden in blind mode');
+    expect(blindState.cardVisible, 'reteach card must stay visible in blind mode');
+    expect(blindState.projectLabel === 'Reveal reference repair', `project button should offer Reveal, got ${blindState.projectLabel}`);
+    // The full dialog text must carry zero answer-key spoilers.
+    for (const spoiler of ['Catch rate', 'catch rate', 'missed this seeded fault', 'Seeded error', 'Logical leap', 'Sign error', 'Reference repair', '17 of 24', '29.2%', 'Mean confidence', 'Overconfidence gap', 'False-alarm rate']) {
+      expect(!blindState.dialogText.includes(spoiler), `blind dialog leaks spoiler: ${spoiler}`);
+    }
+    // The card text must also be clean.
+    for (const spoiler of ['Catch rate', 'missed', 'Seeded error', 'Logical leap', 'Reference repair', '17 of 24', 'Mean confidence']) {
+      expect(!blindState.cardText.includes(spoiler), `blind card leaks spoiler: ${spoiler}`);
+    }
+    // The card must still show the student-safe view: prompt, source, step, question.
+    expect(blindState.cardText.includes('What would you challenge here, and why?'), 'blind card must show the discussion question');
+    // Copy the discussion prompt in blind mode and verify zero spoilers.
+    await click('#reteach-card-copy');
+    const blindCopy = await run(`return window.__clipboardCapture.at(-1) || '';`);
+    expect(blindCopy.length > 0, 'blind copy produced no clipboard text');
+    for (const spoiler of ['Class blind spot', 'missed this seeded fault', 'Catch rate', 'catch rate', 'Mean confidence', 'Reference repair', 'Seeded error', 'Logical leap', '17 of 24', 'False-alarm rate']) {
+      expect(!blindCopy.includes(spoiler), `blind clipboard leaks spoiler: ${spoiler}`);
+    }
+    expect(blindCopy.includes('What would you challenge here, and why?'), 'blind clipboard must include the discussion question');
+    expect(blindCopy.includes('Synthetic sample class, not a real pilot'), 'blind clipboard must carry the synthetic disclosure');
+    // Now Reveal and verify the answer key, stats, and full prompt return.
+    await click('#reteach-card-project');
+    const revealedState = await run(`
+      const dialog = document.querySelector('#class-dialog');
+      return {
+        blindClass: dialog.classList.contains('projector-blind'),
+        statsHidden: document.querySelector('#reteach-card-stats').hidden,
+        answerHidden: document.querySelector('#reteach-card-answer').hidden,
+        projectLabel: document.querySelector('#reteach-card-project').textContent,
+        answerText: document.querySelector('#reteach-card-answer').innerText
+      };`);
+    expect(!revealedState.blindClass, 'projector-blind class must be removed after Reveal');
+    expect(!revealedState.statsHidden, 'stats row must return after Reveal');
+    expect(!revealedState.answerHidden, 'answer key must return after Reveal');
+    expect(revealedState.projectLabel === 'Project for class', `project button should offer Project after Reveal, got ${revealedState.projectLabel}`);
+    expect(revealedState.answerText.includes('Seeded error') || revealedState.answerText.includes('Logical leap'), 'revealed answer key must show the error type');
+    // Copy after Reveal must include the class blind spot and reference repair.
+    await click('#reteach-card-copy');
+    const revealedCopy = await run(`return window.__clipboardCapture.at(-1) || '';`);
+    expect(revealedCopy.includes('Class blind spot'), 'revealed clipboard must include the class blind spot');
+    expect(revealedCopy.includes('Reference repair'), 'revealed clipboard must include the reference repair');
+
+    // P1-3: Three-state print PDF text assertions. (a) Synthetic cohort prints its badge and
+    // card. (b) After Clear class, the PDF carries zero old cohort rows. (c) After importing a
+    // one-student perfectly completed Screening case, the PDF carries zero synthetic badge and
+    // zero old quadratic repair above the screening table.
+    const printPdfText = async () => {
+      await cdp.send('Emulation.setEmulatedMedia', { media: 'print', features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }] });
+      await evaluate(cdp, `document.body.dataset.printDesk = 'class';`);
+      const pdf = await cdp.send('Page.printToPDF', { printBackground: false, displayHeaderFooter: false, paperWidth: 8.5, paperHeight: 11, marginTop: 0.25, marginBottom: 0.25, marginLeft: 0.25, marginRight: 0.25 });
+      await cdp.send('Emulation.setEmulatedMedia', { media: 'screen', features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }] });
+      await evaluate(cdp, `delete document.body.dataset.printDesk;`);
+      const bytes = Buffer.from(pdf.data, 'base64');
+      return { pages: countPdfPages(bytes), text: await extractPdfText(bytes) };
+    };
+
+    // State (a): synthetic cohort loaded. PDF must carry the synthetic badge and reteach card.
+    const stateA = await printPdfText();
+    expect(stateA.pages === 1, `state (a) printed ${stateA.pages} pages instead of 1`);
+    expect(stateA.text.includes('synthetic sample class'), 'state (a) PDF missing the synthetic badge');
+    expect(stateA.text.includes("tomorrow's reteach card") || stateA.text.includes('reteach card'), 'state (a) PDF missing the reteach card');
+
     await click('#class-csv');
     const csv = await lastExport();
     expect(csv.trim().split('\n').slice(1).every(line => line.startsWith('"Synthetic sample class, not a real pilot",')), 'a class CSV row lost its synthetic label');
     await click('#class-markdown');
     expect((await lastExport()).includes('**Synthetic sample class, not a real pilot**'), 'the class Markdown lost its synthetic label');
+
+    // State (b): after Clear class. DOM must be emptied and the PDF must carry zero old rows.
+    await click('#class-clear');
+    const clearedDom = await run(`return {
+      rows: document.querySelectorAll('#class-table-body tr').length,
+      figures: document.querySelectorAll('#class-figures > div').length,
+      badgeText: document.querySelector('#class-badge').textContent,
+      cardPrompt: document.querySelector('#reteach-card-prompt').textContent,
+      cardHidden: document.querySelector('#reteach-card').hidden,
+      resultsHidden: document.querySelector('#class-results').hidden
+    };`);
+    expect(clearedDom.rows === 0, 'clear class left stale table rows in the DOM');
+    expect(clearedDom.figures === 0, 'clear class left stale figures in the DOM');
+    expect(clearedDom.badgeText === '', 'clear class left stale badge text in the DOM');
+    expect(clearedDom.cardPrompt === '', 'clear class left stale card prompt in the DOM');
+    expect(clearedDom.cardHidden, 'clear class did not hide the reteach card');
+    expect(clearedDom.resultsHidden, 'clear class did not hide the results area');
+    const stateB = await printPdfText();
+    expect(!stateB.text.includes('synthetic sample class'), 'state (b) PDF still prints the synthetic badge');
+    expect(!stateB.text.includes('quadratic'), 'state (b) PDF still prints old quadratic rows');
+    expect(!stateB.text.includes('catch rate'), 'state (b) PDF still prints old catch rates');
+    expect(!stateB.text.includes('reteach card'), 'state (b) PDF still prints the old reteach card');
+
     await upload('#class-files', [['row-7.json', studentReport], ['row-7-again.json', studentReport], ['broken.json', '{']]);
     await waitFor(cdp, `document.querySelector('#class-status').textContent === 'The class has 1 student.'`, `${label} report upload`);
     const real = await run(`return { badge: document.querySelector('#class-badge').hidden, rows: document.querySelectorAll('#class-table-body tr').length, problems: document.querySelectorAll('#class-problems li').length, heading: document.querySelector('#class-reteach-heading').textContent, focusable: document.querySelector('#class-case').value };`);
     expect(real.badge && real.rows === 4 && real.problems === 2 && real.heading === 'Reteach Step 4 tomorrow' && real.focusable.startsWith('custom-'), `imported class ${JSON.stringify(real)}`);
+
+    // State (c): after importing a real student report. The PDF must carry zero synthetic badge
+    // and zero old quadratic repair above the new table.
+    const stateC = await printPdfText();
+    expect(!stateC.text.includes('synthetic sample class'), 'state (c) PDF still prints the synthetic badge');
+    expect(!stateC.text.includes('17 of 24'), 'state (c) PDF still prints old synthetic miss counts');
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await waitFor(cdp, `!document.querySelector('dialog[open]')`, `${label} Escape closes the dialog`);

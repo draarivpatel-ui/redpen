@@ -244,8 +244,10 @@ export function calibrationFeedback(annotations, cases) {
   let verdict;
   if (gap > 3) verdict = `overconfident by ${gap} points`;
   else if (gap < -3) verdict = `underconfident by ${Math.abs(gap)} points`;
-  else verdict = 'well calibrated';
-  const message = `You averaged ${meanConfidence}% sure and were right ${accuracy}% of the time: ${verdict}.`;
+  else verdict = 'Average confidence matched your hit rate.';
+  const message = verdict.endsWith('.')
+    ? `You averaged ${meanConfidence}% sure and were right ${accuracy}% of the time. ${verdict}`
+    : `You averaged ${meanConfidence}% sure and were right ${accuracy}% of the time: ${verdict}.`;
   return Object.freeze({ meanConfidence, accuracy, gap, verdict, message, gradedMarks: graded.length });
 }
 

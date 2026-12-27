@@ -616,17 +616,23 @@ test('mastery trajectory handles a zero-fault clean case without distorting catc
   assert.equal(acrossThree.calibrationDelta, 0);
 });
 
-test('anti-gaming: mark-all scores strictly below one careful catch across all 10 cases', () => {
+test('anti-gaming: mark-all scores strictly below one careful catch across all 10 cases and all 51 confidence settings', () => {
   // Exhaustive anti-gaming regression. For every case in the bank, marking every step with
-  // any single fixed error type at any valid confidence (50, 75, or 100) must score strictly
-  // below catching even one true fault cleanly (correct type, confidence 100, zero false alarms).
-  // The clean case is checked separately: mark-all must score below leaving it unmarked.
+  // any single fixed error type at any of the 51 valid integer confidence settings (50 through
+  // 100 inclusive) must score strictly below catching even one true fault cleanly (correct type,
+  // confidence 100, zero false alarms). That is 10 cases x 6 types x 51 settings = 3,060
+  // fixed-type trials. The clean case is checked separately: mark-all must score below leaving
+  // it unmarked. The exact measured ceiling across all trials is 31.9, reached on the statistics
+  // and computer science cases at 57 percent confidence, strictly below the 40.0 that one
+  // careful catch earns on those cases.
   const ERROR_TYPE_IDS = ['sign-algebra', 'unit-mismatch', 'logical-leap', 'citation-hallucination', 'boundary-error', 'conceptual-confusion'];
-  const CONFIDENCE_LEVELS = [50, 75, 100];
+  const CONFIDENCE_LEVELS = Array.from({ length: 51 }, (_, index) => 50 + index);
+  let measuredCeiling = 0;
+  let ceilingCaseId = null;
+  let ceilingConfidence = null;
 
   for (const caseData of REDPEN_CASES) {
     const faultySegments = caseData.segments.filter((segment) => segment.fault);
-    const cleanSegments = caseData.segments.filter((segment) => !segment.fault);
 
     if (faultySegments.length === 0) {
       // Clean case: mark-all must score below the perfect restrained pass (no marks = 100).
@@ -661,9 +667,31 @@ test('anti-gaming: mark-all scores strictly below one careful catch across all 1
           markAllScore < carefulScore,
           `${caseData.id}: mark-all(${type}@${confidence})=${markAllScore} should be below careful-1-catch=${carefulScore}`
         );
+        if (markAllScore > measuredCeiling) {
+          measuredCeiling = markAllScore;
+          ceilingCaseId = caseData.id;
+          ceilingConfidence = confidence;
+        }
       }
     }
   }
+
+  // The exact measured ceiling across all 3,060 fixed-type trials is 31.9, reached on the
+  // statistics-sleep-survey-audit and cs-positive-sum-audit cases. The confidence plateau spans
+  // 55 through 59; 57 is the representative setting cited in the documentation. One careful
+  // catch on either of those cases earns 40.0, so the ceiling stays strictly below it.
+  assert.equal(measuredCeiling, 31.9, `expected ceiling 31.9, measured ${measuredCeiling} on ${ceilingCaseId}@${ceilingConfidence}`);
+  assert.ok(
+    ['statistics-sleep-survey-audit', 'cs-positive-sum-audit'].includes(ceilingCaseId),
+    `ceiling should be on survey or CS case, got ${ceilingCaseId}`
+  );
+  const ceilingCase = getCaseById(ceilingCaseId);
+  const ceilingFault = ceilingCase.segments.find((segment) => segment.fault);
+  const ceilingCareful = evaluateCaseAttempt(ceilingCase, [
+    annotation(ceilingCase.id, ceilingFault.id, ceilingFault.fault.type, 100, ceilingFault.fault.correction, 0)
+  ]).overall;
+  assert.equal(ceilingCareful, 40, `one careful catch on ${ceilingCaseId} should earn 40.0, got ${ceilingCareful}`);
+  assert.ok(measuredCeiling < ceilingCareful, `ceiling ${measuredCeiling} must be strictly below careful ${ceilingCareful}`);
 });
 
 test('anti-gaming: mark-all portfolio score stays below careful portfolio across all faulty cases', () => {
@@ -717,7 +745,7 @@ test('calibration feedback reports signed gap once five marks are graded', () =>
   assert.match(feedback.message, /60% of the time/);
 });
 
-test('calibration feedback reports underconfident and well calibrated verdicts', () => {
+test('calibration feedback reports underconfident and matched-confidence verdicts', () => {
   const physics = getCaseById('physics-projectile-audit');
   // Underconfident: 5 correct marks at 50% confidence. Mean 50, accuracy 100, gap -50.
   const under = [
@@ -731,15 +759,16 @@ test('calibration feedback reports underconfident and well calibrated verdicts',
   assert.equal(underFeedback.gap, -50);
   assert.match(underFeedback.message, /underconfident by 50 points/);
 
-  // Well calibrated: 3 correct out of 5 at 60% confidence. Mean 60, accuracy 60, gap 0.
-  const wellCalibrated = [
+  // Matched: 3 correct out of 5 at 60% confidence. Mean 60, accuracy 60, gap 0.
+  const matched = [
     annotation(physics.id, 'proj-03', 'unit-mismatch', 60, null, 0),
     annotation(physics.id, 'proj-05', 'conceptual-confusion', 60, null, 1),
     annotation(physics.id, 'proj-07', 'boundary-error', 60, null, 2),
     annotation(physics.id, 'proj-01', 'boundary-error', 60, null, 3),
     annotation(physics.id, 'proj-04', 'boundary-error', 60, null, 4)
   ];
-  const wellFeedback = calibrationFeedback(wellCalibrated, REDPEN_CASES);
-  assert.equal(wellFeedback.gap, 0);
-  assert.match(wellFeedback.message, /well calibrated/);
+  const matchedFeedback = calibrationFeedback(matched, REDPEN_CASES);
+  assert.equal(matchedFeedback.gap, 0);
+  assert.match(matchedFeedback.message, /Average confidence matched your hit rate/);
+  assert.ok(!/well calibrated/.test(matchedFeedback.message), 'overstating wording must be gone');
 });

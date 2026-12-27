@@ -18,7 +18,7 @@ Under **For teachers**, **Author a case** turns any AI answer from your own unit
 
 Students export a JSON report after they finish. **Class insight** reads those files together and shows, for each step, how many students flagged it, the catch rate or false-alarm rate, the mean confidence, and the overconfidence gap. It names the step to reteach tomorrow and exports a CSV or Markdown summary. **Load synthetic 24-student algebra cohort** shows the desk without any student files. That class is made up, and every view and export of it says "Synthetic sample class, not a real pilot".
 
-**Tomorrow's Reteach Card** turns the top reteach step into a five-minute warm-up. The card shows the case prompt, the exact flagged step, the catch or false-alarm rate, the mean confidence, and the overconfidence gap, all bound live to the class data. **Project for class** hides the error label and reference repair so only the prompt, the step, and the discussion question "What would you challenge here, and why?" are visible. **Reveal reference repair** brings the answer key back during discussion. **Copy discussion prompt** copies a classroom-ready Markdown bell-ringer to the clipboard. The printed class sheet includes the card.
+**Tomorrow's Reteach Card** turns the top reteach step into a five-minute warm-up. The card shows the case prompt, the source packet and code needed to judge the claim, the exact flagged step, the catch or false-alarm rate, the mean confidence, and the overconfidence gap, all bound live to the class data. **Project for class** enters a genuinely blind projection mode: the keyed class table, class figures, catch rates, miss counts, fault labels, and reference repair are all hidden, and only the case prompt, source material, target step, discussion question "What would you challenge here, and why?", and synthetic disclosure remain on screen. **Copy discussion prompt** copies only that student-safe blind view while projecting, with zero answer-key content. **Reveal reference repair** brings the answer key, class stats, and full discussion prompt back during discussion. The printed class sheet includes the card, and print rules apply only to visible elements, so a cleared class never prints a previous cohort's rows.
 
 ## Why it matters
 
@@ -40,7 +40,7 @@ Redpen trains the missing skill directly. The student decides which steps deserv
 - Error types for sign or algebra mistakes, unit mismatches, logical leaps, citation hallucinations, boundary errors, and conceptual confusion
 - A Key Concept Checklist that lists which rubric terms appear in a repair, unscored, beside the reference repair
 - Error-Catch Calibration scoring from detection F1 gating error type accuracy and confidence calibration, pooled across revealed cases, plus per-case result summaries and a longitudinal score change across completed cases
-- Signed calibration feedback after five graded marks, naming overconfidence, underconfidence, or good calibration in plain language
+- Signed calibration feedback after five graded marks, naming overconfidence, underconfidence, or an exact confidence-hit-rate match in plain language
 - An optional local student code that appears in exported filenames and reports, sanitized for filename and spreadsheet safety
 - Teacher-written cases that run on the same scoring engine, with local storage, multi-tab sync, `.json` files, and `#case=` links
 - A class desk that combines student reports in one browser tab, with a step table, a reteach pick, and CSV and Markdown summaries
@@ -87,9 +87,9 @@ npm run verify:browser
 
 Run the tests with Node 20 or newer. Browser verification uses Chrome for macOS in a temporary profile with downloads disabled.
 
-- The Node suite passes 337 tests.
+- The Node suite passes 348 tests.
 - The static check verifies the generated fallback, 35 JavaScript files and 20 runtime files, including local references, cache versions, manifest and icons.
-- Headless Chrome passes 934 browser assertions across 11 configurations. Desktop (1440x900) and mobile (390x844 at 2x) run the full grading flow over HTTP and `file://`. Layout checks cover 1280x800, 1366x768, 1024x900 and 768x900. The teacher tools run at 1280x800 and 390x844 over HTTP and at 1280x800 over `file://`.
+- Headless Chrome passes 1123 browser assertions across 11 configurations. Desktop (1440x900) and mobile (390x844 at 2x) run the full grading flow over HTTP and `file://`. Layout checks cover 1280x800, 1366x768, 1024x900 and 768x900. The teacher tools run at 1280x800 and 390x844 over HTTP and at 1280x800 over `file://`.
 - The teacher checks write, save, share, grade, export, import and delete a custom case, open and reject case links, sync two tabs, and build a class from both the synthetic cohort and a student report the app exported. They measure contrast in both themes, dialog overflow, and 44px touch targets on the phone.
 - The browser checks neutral steps in every case, locked feedback, hidden totals in reports, keyboard navigation, the mobile case switcher, Escape to clear a selection, contrast in both themes, reduced motion, print styles, the guided tour and offline replay against unavailable and stalled origins. Six matching pairs of [screenshots](verification/) are compared byte for byte. The 1280x800 first view and four views of the teacher tools bring the total to 17 PNGs.
 
@@ -101,7 +101,7 @@ Run the tests with Node 20 or newer. Browser verification uses Chrome for macOS 
 | Error type accuracy | 30 percent, inside the F1 gate | Whether the type was the primary label or an accepted second label. |
 | Confidence calibration | 20 percent, inside the F1 gate | One minus the mean squared gap between confidence and outcome over the marked steps. |
 
-The whole score is multiplied by detection F1 and then by an anti-spam multiplier of 1 / (1 + false-alarm rate), where the false-alarm rate is false alarms divided by clean steps. False alarms lower precision, lower F1, and shrink the anti-spam multiplier; missed faults lower recall and so lower F1. Marks that catch nothing earn nothing because F1 is zero. An exhaustive regression test covers all 10 built-in cases and proves that marking every step with any single error type at any valid confidence scores strictly below catching even one fault cleanly. The closest measured margin is on the statistics and computer science cases, where the best mark-all attack scores 31.8 against 40.0 for one careful catch. Across all nine faulty cases pooled, the best mark-all portfolio scores 23.7 against 50.0 for one careful catch per case.
+The whole score is multiplied by detection F1 and then by an anti-spam multiplier of 1 / (1 + false-alarm rate), where the false-alarm rate is false alarms divided by clean steps. False alarms lower precision, lower F1, and shrink the anti-spam multiplier; missed faults lower recall and so lower F1. Marks that catch nothing earn nothing because F1 is zero. An exhaustive regression test sweeps all 10 built-in cases across every error type and all 51 integer confidence settings from 50 to 100 (3,060 fixed-type trials) and proves that marking every step scores strictly below catching even one fault cleanly. The exact measured ceiling is 31.9 at 57 percent confidence on the statistics and computer science cases, strictly below the 40.0 that one careful catch earns there. Across all nine faulty cases pooled, the best mark-all portfolio scores 23.7 against 50.0 for one careful catch per case.
 
 That proof covers the built-in library. A custom case uses the same formula, but a teacher chooses how many steps are wrong, and marking everything pays better as that share grows. Redpen therefore refuses a case where every step is wrong.
 
