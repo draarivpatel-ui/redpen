@@ -54,6 +54,17 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Count pages in a Chrome Page.printToPDF result. Prefer the /Count field from the page tree
+// root (/Type /Pages ... /Count N). Fall back to counting /Type /Page objects, using (?!\w)
+// so /Pages, /PageLabel and similar names are not miscounted.
+function countPdfPages(bytes) {
+  const text = bytes.toString('latin1');
+  const treeMatch = text.match(/\/Type\s*\/Pages[^>]*?\/Count\s+(\d+)/);
+  if (treeMatch) return Number.parseInt(treeMatch[1], 10);
+  const pageObjects = text.match(/\/Type\s*\/Page(?!\w)/g);
+  return pageObjects ? pageObjects.length : 0;
+}
+
 function withTimeout(promise, timeoutMs, label) {
   let timer = null;
   const timeout = new Promise((_, reject) => {
@@ -1664,6 +1675,36 @@ async function verifyTeacherTools({ chrome, url, label, viewport, shots, peer })
       await run(`document.activeElement.blur(); document.querySelector('#class-dialog').scrollTop = 0;`);
       await capture(cdp, shots.cohort);
     }
+
+    // P1-1: Class Insight must print on strictly one page on both US Letter and A4, in light and
+    // dark modes, with the Reteach Card visible and the legacy .class-reteach block hidden.
+    const cardState = await run(`return { cardVisible: !document.querySelector('#reteach-card').hidden };`);
+    expect(cardState.cardVisible, `reteach card should be visible for the synthetic cohort ${JSON.stringify(cardState)}`);
+
+    for (const scheme of ['light', 'dark']) {
+      await cdp.send('Emulation.setEmulatedMedia', { media: 'print', features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: scheme }] });
+      await evaluate(cdp, `document.documentElement.dataset.theme = ${JSON.stringify(scheme)}; document.body.dataset.printDesk = 'class';`);
+      const printLegacyHidden = await evaluate(cdp, `getComputedStyle(document.querySelector('#class-dialog .class-reteach')).display === 'none'`);
+      expect(printLegacyHidden, `class insight ${scheme} print still shows the legacy .class-reteach block`);
+      for (const [paperName, paperWidth, paperHeight] of [['letter', 8.5, 11], ['a4', 8.268, 11.693]]) {
+        const pdf = await cdp.send('Page.printToPDF', {
+          printBackground: false,
+          displayHeaderFooter: false,
+          paperWidth,
+          paperHeight,
+          marginTop: 0.25,
+          marginBottom: 0.25,
+          marginLeft: 0.25,
+          marginRight: 0.25
+        });
+        const bytes = Buffer.from(pdf.data, 'base64');
+        const pages = countPdfPages(bytes);
+        expect(bytes.subarray(0, 5).toString() === '%PDF-' && bytes.length > 10000, `class insight ${paperName} ${scheme} produced an empty PDF`);
+        expect(pages === 1, `class insight ${paperName} ${scheme} printed ${pages} pages instead of 1`);
+      }
+    }
+    await cdp.send('Emulation.setEmulatedMedia', { media: 'screen', features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }] });
+    await evaluate(cdp, `document.documentElement.dataset.theme = 'light'; delete document.body.dataset.printDesk;`);
     await click('#class-csv');
     const csv = await lastExport();
     expect(csv.trim().split('\n').slice(1).every(line => line.startsWith('"Synthetic sample class, not a real pilot",')), 'a class CSV row lost its synthetic label');

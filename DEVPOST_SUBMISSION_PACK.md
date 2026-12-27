@@ -129,7 +129,7 @@ The pilot above comes first. A future version could add packs of several cases i
 - Passes 337 tests and a static check covering the fallback, 35 JavaScript files and 20 runtime files.
 - Proves by regression test that keyword-stuffed wrong corrections never change the score.
 - Includes a fully correct case, so false alarms and restraint are measured too.
-- Passes 901 browser assertions across 11 headless Chrome configurations. All 17 screenshots are regenerated, including six matching HTTP and direct-file pairs on desktop and mobile.
+- Passes 934 browser assertions across 11 headless Chrome configurations. All 17 screenshots are regenerated, including six matching HTTP and direct-file pairs on desktop and mobile.
 - Keeps the seeded fault count and error types of a case hidden in the student view until the student reveals it.
 - Serves the stored copy of the app when the site is offline, returns an error, or stops responding.
 

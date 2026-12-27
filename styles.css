@@ -3123,7 +3123,7 @@ kbd {
 
 @media print {
   @page {
-    margin: 14mm;
+    margin: 6mm;
   }
 
   .app-header, .case-sidebar, .grader-panel, .app-footer, .skip-link, .teacher-dialog, .link-problem,
@@ -3158,6 +3158,7 @@ kbd {
     overflow: visible;
     background: white;
     color: black;
+    zoom: 0.72;
   }
 
   body[data-print-desk="class"] .teacher-dialog#class-dialog::backdrop,
@@ -3193,57 +3194,64 @@ kbd {
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-badge {
     display: block !important;
     border: 2px solid black;
-    padding: 0.3rem 0.6rem;
-    margin: 0 0 0.8rem;
+    padding: 0.2rem 0.5rem;
+    margin: 0 0 0.5rem;
     font-weight: 700;
-    font-size: 0.95rem;
+    font-size: 0.9rem;
+  }
+
+  /* When the Reteach Card is visible it carries the step text and reference repair, so the legacy
+     .class-reteach block is hidden in print to keep Class Insight on strictly one page. When no
+     card is available the legacy block still prints as the fallback. */
+  body[data-print-desk="class"] #class-dialog:has(.reteach-card:not([hidden])) .class-reteach,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog:has(.reteach-card:not([hidden])) .class-reteach {
+    display: none !important;
   }
 
   body[data-print-desk="class"] #class-dialog .class-reteach,
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-reteach {
-    break-inside: avoid;
-    margin-bottom: 0.8rem;
+    margin-bottom: 0.5rem;
   }
 
   body[data-print-desk="class"] #class-dialog .reteach-card,
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card {
     display: block !important;
     break-inside: avoid;
-    margin: 0 0 0.8rem;
+    margin: 0 0 0.5rem;
     border: 1px solid #999;
-    padding: 0.5rem 0.7rem;
+    padding: 0.4rem 0.6rem;
     background: white;
     color: black;
   }
 
   body[data-print-desk="class"] #class-dialog .reteach-card h3,
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card h3 {
-    margin-bottom: 0.3rem;
+    margin-bottom: 0.2rem;
     color: black;
-    font-size: 1.05rem;
+    font-size: 1rem;
   }
 
   body[data-print-desk="class"] #class-dialog .reteach-card-prompt,
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-prompt {
-    margin-bottom: 0.3rem;
+    margin-bottom: 0.2rem;
     color: black;
-    font-size: 0.82rem;
+    font-size: 0.8rem;
   }
 
   body[data-print-desk="class"] #class-dialog .reteach-card-step,
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-step {
-    margin-bottom: 0.4rem;
+    margin-bottom: 0.3rem;
     border-left-color: #999;
     color: black;
-    font-size: 0.9rem;
+    font-size: 0.85rem;
   }
 
   body[data-print-desk="class"] #class-dialog .reteach-card-stats,
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-stats {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 0.3rem;
-    margin-bottom: 0.4rem;
+    gap: 0.2rem;
+    margin-bottom: 0.3rem;
     border: 0;
     background: transparent;
   }
@@ -3251,7 +3259,7 @@ kbd {
   body[data-print-desk="class"] #class-dialog .reteach-card-stats > div,
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-stats > div {
     border: 1px solid #999;
-    padding: 0.2rem 0.3rem;
+    padding: 0.15rem 0.25rem;
     background: white;
   }
 
@@ -3269,12 +3277,12 @@ kbd {
 
   body[data-print-desk="class"] #class-dialog .reteach-card-question,
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-question {
-    margin-bottom: 0.4rem;
+    margin-bottom: 0.3rem;
     border-left-color: #999;
-    padding: 0.25rem 0.5rem;
+    padding: 0.2rem 0.4rem;
     background: #f0f0f0;
     color: black;
-    font-size: 0.9rem;
+    font-size: 0.85rem;
   }
 
   body[data-print-desk="class"] #class-dialog .reteach-card-answer,
@@ -3284,16 +3292,16 @@ kbd {
 
   body[data-print-desk="class"] #class-dialog .reteach-card-type,
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-type {
-    margin-bottom: 0.2rem;
+    margin-bottom: 0.15rem;
     color: black;
-    font-size: 0.8rem;
+    font-size: 0.75rem;
   }
 
   body[data-print-desk="class"] #class-dialog .reteach-card-repair,
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .reteach-card-repair {
     margin-bottom: 0;
     color: black;
-    font-size: 0.85rem;
+    font-size: 0.8rem;
   }
 
   body[data-print-desk="class"] #class-dialog .reteach-card-actions,
@@ -3305,14 +3313,14 @@ kbd {
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-figures {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    gap: 0.4rem;
-    margin: 0 0 0.8rem;
+    gap: 0.3rem;
+    margin: 0 0 0.5rem;
   }
 
   body[data-print-desk="class"] #class-dialog .class-figures > div,
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-figures > div {
     border: 1px solid #999;
-    padding: 0.3rem;
+    padding: 0.2rem;
     text-align: center;
   }
 
@@ -3341,7 +3349,7 @@ kbd {
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-table th,
   body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog .class-table td {
     border: 1px solid #999;
-    padding: 0.25rem 0.4rem;
+    padding: 0.15rem 0.3rem;
     text-align: left;
   }
 
@@ -3377,6 +3385,14 @@ kbd {
     color: black;
     border: 0;
     box-shadow: none;
+  }
+
+  /* The screen rule html:has(dialog[open]) { overflow: hidden } has higher specificity than the
+     group selector above, so it would clip print output to the viewport. Override it here. */
+  html:has(dialog[open]),
+  body {
+    overflow: visible !important;
+    min-height: 0 !important;
   }
 
   * {
@@ -3421,5 +3437,11 @@ kbd {
 
   h2, h3 {
     break-after: avoid;
+  }
+
+  /* Class Insight table rows may break so the report stays on one page. */
+  body[data-print-desk="class"] #class-dialog tr,
+  body:has(#class-dialog[open]):not([data-print-desk="student"]) #class-dialog tr {
+    break-inside: auto;
   }
 }
