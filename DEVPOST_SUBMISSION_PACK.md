@@ -1,6 +1,6 @@
 # Redpen for ConstructEd 2026
 
-[Live app](https://aariv.xyz/redpen/) · [Source](https://github.com/draarivpatel-ui/redpen) · [Demo video](https://youtu.be/drDDGq0CKDo)
+[Live app](https://aariv.xyz/redpen/) · [Source](https://github.com/draarivpatel-ui/redpen) · [Demo video](https://youtu.be/YbeVNcNY2q0)
 
 The demo video shows the student side. It was recorded before Author a case and Class insight were added.
 
